@@ -6,4 +6,7 @@ export default defineConfig({
   // `frontendRoute` is where the site serves the app. The plugin proxies the
   // bench while you develop, and builds into the app's public and www folders.
   plugins: [frappeui({ frontendRoute: '/event_management' }), vue()],
+  optimizeDeps: {
+    exclude: ['frappe-ui/charts'],
+  },
 })

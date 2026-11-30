@@ -1,189 +1,52 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { createResource } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 
-const attendeeId = sessionStorage.getItem('event_attendee_id')
-  || localStorage.getItem('event_attendee_id')
-const attendeeAccessToken = sessionStorage.getItem('event_attendee_access_token')
-const sessionAttendeeEmail = (sessionStorage.getItem('event_attendee_email') || '')
-  .trim()
-  .toLowerCase()
-const hasLocalAttendeeProfile = Boolean(
-  localStorage.getItem('event_attendee_id')
-  && localStorage.getItem('event_attendee_email')
-)
-const usingAttendeeSession = Boolean(attendeeId && attendeeAccessToken)
-
-const registrations = createResource({
-  url: usingAttendeeSession
-    ? 'event_management.event_management.doctype.event_attendee.api.get_attendee_registrations'
-    : 'event_management.event_management.doctype.event_registration.event_registration.get_my_registrations',
-  params: usingAttendeeSession
-    ? { attendee: attendeeId, access_token: attendeeAccessToken }
-    : {},
-  auto: !(hasLocalAttendeeProfile && !usingAttendeeSession),
-})
-
 const router = useRouter()
-const localRegistrations = ref([])
-const usingLocalTickets = ref(hasLocalAttendeeProfile && !usingAttendeeSession)
-const localTicketsLoading = ref(false)
-const localTicketsError = ref('')
 const registrationError = ref('')
 const cancellingRegistration = ref('')
-const displayedRegistrations = computed(() => {
-  if (usingLocalTickets.value) {
-    return localRegistrations.value
-  }
 
-  const items = registrations.data || []
-  if (!usingAttendeeSession) {
-    return items
+const registrations = createResource({
+  url: 'event_management.event_management.doctype.event_registration.event_registration.get_my_registrations',
+  auto: true,
+  onError(error) {
+    registrationError.value =
+      error.messages?.join('\n') || 'Unable to load your bookings. Please refresh and try again.'
   }
-
-  return items.filter(item =>
-    item.attendee_email?.trim().toLowerCase() === sessionAttendeeEmail
-  )
 })
-const loading = computed(() =>
-  registrations.loading || localTicketsLoading.value
-)
+
+const displayedRegistrations = computed(() => registrations.data || [])
+const loading = computed(() => registrations.loading)
 
 const cancelResource = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.cancel_my_registration',
-
   onSuccess(result) {
+    cancellingRegistration.value = ''
     alert(result.message)
-    if (usingLocalTickets.value) {
-      sessionStorage.removeItem(
-        `event_ticket_access_${cancellingRegistration.value}`
-      )
-      cancellingRegistration.value = ''
-      loadLocalTickets()
-    } else {
-      registrations.reload()
-    }
+    registrations.reload()
   },
-
   onError(error) {
+    cancellingRegistration.value = ''
     alert(error.messages?.join('\n') || 'Could not cancel registration.')
   },
 })
 
-async function loadLocalTickets() {
-  const attendeeEmail = (
-    sessionStorage.getItem('event_attendee_email')
-    || localStorage.getItem('event_attendee_email')
-    || ''
-  )
-    .trim()
-    .toLowerCase()
-
-  if (!attendeeEmail) {
-    localTicketsError.value = 'Register with this browser before viewing saved tickets.'
-    return
-  }
-
-  usingLocalTickets.value = true
-  localTicketsLoading.value = true
-  localTicketsError.value = ''
-
-  const prefix = 'event_ticket_access_'
-  const savedTickets = Object.keys(sessionStorage)
-    .filter(key => key.startsWith(prefix))
-    .map(key => ({
-      name: key.slice(prefix.length),
-      accessToken: sessionStorage.getItem(key) || '',
-    }))
-    .filter(ticket => ticket.name && ticket.accessToken)
-
-  let failedRequests = 0
-  const results = await Promise.all(savedTickets.map(async ticket => {
-    const resource = createResource({
-      url: 'event_management.event_management.doctype.event_registration.api.get_ticket_details',
-      params: {
-        registration_name: ticket.name,
-        access_token: ticket.accessToken,
-      },
-    })
-
-    try {
-      return await resource.fetch()
-    } catch {
-      failedRequests += 1
-      return null
-    }
-  }))
-
-  localRegistrations.value = results.filter(item =>
-    item && item.attendee_email?.trim().toLowerCase() === attendeeEmail
-  )
-
-  if (failedRequests) {
-    localTicketsError.value = 'Some saved tickets could not be loaded.'
-  }
-
-  localTicketsLoading.value = false
-}
-
-watch(
-  () => registrations.error,
-  error => {
-    if (!error || usingLocalTickets.value) return
-
-    const messages = Array.isArray(error.messages) ? error.messages : []
-    const guestError = messages.some(message =>
-      message.includes('Please log in to view your registrations.')
-    )
-
-    if (guestError && !usingAttendeeSession) {
-      loadLocalTickets()
-    } else {
-      registrationError.value = 'Unable to load your registrations. Please refresh and try again.'
-    }
-  }
-)
-
-onMounted(() => {
-  if (usingLocalTickets.value) {
-    loadLocalTickets()
-  }
-})
-
 function refreshRegistrations() {
-  if (usingLocalTickets.value) {
-    loadLocalTickets()
-  } else {
-    registrationError.value = ''
-    registrations.reload()
-  }
+  registrationError.value = ''
+  registrations.reload()
 }
 
 function canViewTicket(item) {
   return item.registration_status !== 'Cancelled'
-    && Boolean(
-      item.qr_code_token
-      || sessionStorage.getItem(`event_ticket_access_${item.name}`)
-    )
+    && Boolean(item.has_qr_code)
 }
 
 function canCancelRegistration(item) {
-  if (['Cancelled', 'Checked In'].includes(item.registration_status)) {
-    return false
-  }
-
-  return !usingLocalTickets.value
-    || Boolean(sessionStorage.getItem(`event_ticket_access_${item.name}`))
+  return !['Cancelled', 'Checked In'].includes(item.registration_status)
 }
 
 function viewTicket(item) {
-  const accessToken = item.qr_code_token
-    || sessionStorage.getItem(`event_ticket_access_${item.name}`)
-
-  if (!accessToken) return
-
-  sessionStorage.setItem(`event_ticket_access_${item.name}`, accessToken)
   router.push(`/ticket/${encodeURIComponent(item.name)}`)
 }
 
@@ -195,20 +58,7 @@ function cancelRegistration(item) {
   if (!confirmed) return
 
   cancellingRegistration.value = item.name
-  const params = {
-    registration_name: item.name,
-  }
-
-  if (usingAttendeeSession) {
-    params.attendee = attendeeId
-    params.access_token = attendeeAccessToken
-  } else if (usingLocalTickets.value) {
-    params.access_token = sessionStorage.getItem(
-      `event_ticket_access_${item.name}`
-    )
-  }
-
-  cancelResource.submit(params)
+  cancelResource.submit({ registration_name: item.name })
 }
 
 // Display-only helper for status badges
@@ -243,8 +93,8 @@ function statusClass(status) {
 
         <div class="hero-text">
           <span class="badge-gold">YOUR BOOKINGS</span>
-          <h1>My Registrations</h1>
-          <p>View your event bookings and tickets.</p>
+          <h1>My Bookings</h1>
+          <p>View your bookings and each attendee’s ticket.</p>
         </div>
       </div>
     </header>
@@ -261,12 +111,7 @@ function statusClass(status) {
       <div v-else-if="displayedRegistrations.length === 0" class="message">
         <div class="empty-icon">🎟️</div>
         <h3>No tickets yet</h3>
-        <p>
-          {{ usingLocalTickets
-            ? 'No saved tickets were found for this email in this browser session.'
-            : "You haven't registered for any events yet."
-          }}
-        </p>
+        <p>You haven't booked any events yet.</p>
       </div>
 
       <!-- List -->
@@ -350,10 +195,6 @@ function statusClass(status) {
           </p>
         </article>
       </div>
-
-      <p v-if="localTicketsError" role="alert" class="error-box">
-        {{ localTicketsError }}
-      </p>
 
       <p v-if="registrationError" role="alert" class="error-box">
         {{ registrationError }}

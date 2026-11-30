@@ -1,15 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { createResource } from 'frappe-ui'
+import { Alert, Badge, Button, Icon, TextInput, createResource } from 'frappe-ui'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
 const router = useRouter()
 const eventName = String(route.params.name)
-const attendeeId = localStorage.getItem('event_attendee_id')
 const selectedTicket = ref('')
-const selectedAddons = ref<Record<string, number>>({})
+const ticketQuantity = ref(1)
 const errorMessage = ref('')
+const attendeeProfileReady = ref(false)
+const purchaserName = ref('')
+const purchaserEmail = ref('')
+const purchaserPhone = ref('')
+
+interface BookingAttendee {
+  attendee_name: string
+  attendee_email: string
+  attendee_phone: string
+  addons: Record<string, number>
+}
 
 interface Event {
   event_title: string
@@ -27,6 +37,12 @@ interface Addon {
   addon_name: string
   addon_price: number
   available_stock: number
+}
+
+interface AttendeeProfile {
+  attendee_name: string
+  attendee_email: string
+  attendee_phone: string
 }
 
 const event = createResource({
@@ -49,42 +65,71 @@ const addonList = computed(() => (bookingOptions.data?.addons || []) as Addon[])
 const hasAvailableTicket = computed(() =>
   ticketList.value.some(ticket => ticket.available_tickets > 0)
 )
-const attendeeName = localStorage.getItem('event_attendee_name') || ''
-const attendeeEmail = localStorage.getItem('event_attendee_email') || ''
-
-const totalAmount = computed(() => {
-  const ticket = ticketList.value.find(item => item.name === selectedTicket.value)
-  const ticketPrice = Number(ticket?.ticket_price || 0)
-  const addonTotal = addonList.value.reduce((total, addon) => {
-    const quantity = Number(selectedAddons.value[addon.name] || 0)
-    return total + quantity * Number(addon.addon_price || 0)
-  }, 0)
-
-  return ticketPrice + addonTotal
-})
-
-// Display-only helpers for the order summary
 const selectedTicketData = computed(() =>
   ticketList.value.find(item => item.name === selectedTicket.value) || null
 )
 
+function createAttendee(index: number): BookingAttendee {
+  return {
+    attendee_name: index === 0 ? purchaserName.value : '',
+    attendee_email: index === 0 ? purchaserEmail.value : '',
+    attendee_phone: index === 0 ? purchaserPhone.value : '',
+    addons: {}
+  }
+}
+
+const attendees = ref<BookingAttendee[]>([createAttendee(0)])
+createResource({
+  url: 'event_management.event_management.doctype.event_attendee.api.get_current_user_attendee',
+  auto: true,
+  onSuccess(profile: AttendeeProfile) {
+    attendeeProfileReady.value = true
+    purchaserName.value = profile.attendee_name
+    purchaserEmail.value = profile.attendee_email
+    purchaserPhone.value = profile.attendee_phone || ''
+    Object.assign(attendees.value[0], {
+      attendee_name: purchaserName.value,
+      attendee_email: purchaserEmail.value,
+      attendee_phone: purchaserPhone.value
+    })
+  },
+  onError(error: { messages?: string[] }) {
+    attendeeProfileReady.value = false
+    errorMessage.value =
+      error.messages?.join('\n') || 'Could not load your Frappe attendee profile.'
+  }
+})
+
+const totalAmount = computed(() => {
+  const ticketTotal = Number(selectedTicketData.value?.ticket_price || 0)
+    * attendees.value.length
+  const addonTotal = attendees.value.reduce((total, attendee) =>
+    total + addonList.value.reduce((attendeeTotal, addon) =>
+      attendeeTotal
+        + Number(attendee.addons[addon.name] || 0) * Number(addon.addon_price || 0),
+    0),
+  0)
+  return ticketTotal + addonTotal
+})
+
 const selectedAddonLines = computed(() =>
-  addonList.value
-    .filter(addon => selectedAddons.value[addon.name])
-    .map(addon => ({
-      name: addon.name,
-      label: addon.addon_name,
-      quantity: Number(selectedAddons.value[addon.name] || 0),
-      amount: Number(selectedAddons.value[addon.name] || 0) * Number(addon.addon_price || 0)
-    }))
+  attendees.value.flatMap((attendee, index) =>
+    addonList.value
+      .filter(addon => attendee.addons[addon.name])
+      .map(addon => ({
+        key: `${index}-${addon.name}`,
+        label: `Ticket ${index + 1} · ${addon.addon_name}`,
+        quantity: Number(attendee.addons[addon.name] || 0),
+        amount: Number(attendee.addons[addon.name] || 0) * Number(addon.addon_price || 0)
+      }))
+  )
 )
 
 const registration = createResource({
-  url: 'event_management.event_management.doctype.event_registration.api.register_for_event',
+  url: 'event_management.event_management.doctype.event_registration.api.create_ticket_group',
 
-  onSuccess(result: { name: string; access_token: string }) {
-    sessionStorage.setItem(`event_ticket_access_${result.name}`, result.access_token)
-    router.push(`/ticket/${encodeURIComponent(result.name)}`)
+  onSuccess(result: { booking_reference: string }) {
+    router.push(`/booking/${encodeURIComponent(result.booking_reference)}`)
   },
 
   onError(error: { messages?: string[] }) {
@@ -93,24 +138,63 @@ const registration = createResource({
   }
 })
 
-function toggleAddon(addonName: string, event: globalThis.Event) {
+function setTicketQuantity(event: globalThis.Event) {
+  const requested = Number((event.target as HTMLInputElement).value)
+  const available = Math.min(20, Number(selectedTicketData.value?.available_tickets || 0))
+  ticketQuantity.value = Math.max(1, Math.min(Math.floor(requested) || 1, available || 1))
+  resizeAttendees()
+}
+
+function selectTicket(ticket: Ticket) {
+  if (ticket.available_tickets > 0) {
+    selectedTicket.value = ticket.name
+  }
+}
+
+function resizeAttendees() {
+  const quantity = Math.max(1, ticketQuantity.value)
+  while (attendees.value.length < quantity) {
+    attendees.value.push(createAttendee(attendees.value.length))
+  }
+  attendees.value.splice(quantity)
+}
+
+watch(selectedTicket, () => {
+  ticketQuantity.value = 1
+  attendees.value = [createAttendee(0)]
+})
+
+function addonRemaining(addonName: string, attendeeIndex: number) {
+  const addon = addonList.value.find(item => item.name === addonName)
+  const selectedByOthers = attendees.value.reduce((total, attendee, index) =>
+    total + (index === attendeeIndex ? 0 : Number(attendee.addons[addonName] || 0)),
+  0)
+  return Math.max(0, Number(addon?.available_stock || 0) - selectedByOthers)
+}
+
+function toggleAddon(attendee: BookingAttendee, addonName: string, attendeeIndex: number, event: globalThis.Event) {
   const selected = (event.target as HTMLInputElement).checked
 
   if (selected) {
-    selectedAddons.value[addonName] = 1
+    if (addonRemaining(addonName, attendeeIndex) > 0) {
+      attendee.addons[addonName] = 1
+    }
   } else {
-    delete selectedAddons.value[addonName]
+    delete attendee.addons[addonName]
   }
+}
+
+function setAddonQuantity(attendee: BookingAttendee, addonName: string, attendeeIndex: number, event: globalThis.Event) {
+  const requested = Number((event.target as HTMLInputElement).value)
+  const max = addonRemaining(addonName, attendeeIndex)
+  attendee.addons[addonName] = Math.max(1, Math.min(Math.floor(requested) || 1, max))
 }
 
 function submitBooking() {
   errorMessage.value = ''
 
-  if (!attendeeId) {
-    router.push({
-      path: '/register',
-      query: { returnTo: route.fullPath }
-    })
+  if (!attendeeProfileReady.value) {
+    errorMessage.value = 'Your attendee profile is not ready yet. Please try again.'
     return
   }
 
@@ -119,13 +203,28 @@ function submitBooking() {
     return
   }
 
+  for (const [index, attendee] of attendees.value.entries()) {
+    if (!attendee.attendee_name.trim()) {
+      errorMessage.value = `Please enter the name for Ticket ${index + 1}.`
+      return
+    }
+    if (!attendee.attendee_email.trim()) {
+      errorMessage.value = `Please enter the email address for Ticket ${index + 1}.`
+      return
+    }
+  }
+
   registration.submit({
-    attendee: attendeeId,
     event: eventName,
     ticket_type: selectedTicket.value,
-    addons: Object.entries(selectedAddons.value).map(([addon, quantity]) => ({
-      addon,
-      quantity
+    attendees: attendees.value.map(attendee => ({
+      attendee_name: attendee.attendee_name,
+      attendee_email: attendee.attendee_email,
+      attendee_phone: attendee.attendee_phone,
+      addons: Object.entries(attendee.addons).map(([addon, quantity]) => ({
+        addon,
+        quantity
+      }))
     }))
   })
 }
@@ -136,764 +235,324 @@ function formatPrice(price: number) {
 </script>
 
 <template>
-  <main class="page">
-
-    <!-- Header -->
-    <header class="hero">
-      <div class="header-decoration"></div>
-
-      <div class="hero-inner">
-        <div class="topline">
-          <div class="logo">
-            <span class="logo-icon">✦</span>
-            <span class="logo-text">EVENT MANAGEMENT</span>
+  <div class="min-h-full bg-surface-gray-1">
+    <header class="border-b border-outline-gray-1 bg-surface-base">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+        <div class="flex items-center gap-3">
+          <span class="grid size-10 place-items-center rounded-lg bg-surface-blue-2 text-ink-blue-7">
+            <Icon icon="lucide-calendar-days" class="size-5" />
+          </span>
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+              Event Management
+            </p>
+            <p class="text-sm font-semibold text-ink-gray-8">Attendee portal</p>
           </div>
-
-          <button
-            class="btn-glass"
-            @click="router.push(`/event/${encodeURIComponent(eventName)}`)"
-          >
-            ← &nbsp;Back to event
-          </button>
         </div>
 
-        <div class="hero-text">
-          <span class="badge-gold">BOOKING</span>
-          <h1>Book a Ticket</h1>
-          <p>{{ eventData?.event_title || eventName }}</p>
-        </div>
+        <Button
+          label="Back to event"
+          icon-left="lucide-arrow-left"
+          variant="outline"
+          @click="router.push(`/event/${encodeURIComponent(eventName)}`)"
+        />
       </div>
     </header>
 
-    <div class="container">
-
-      <!-- Attendee -->
-      <section class="card attendee-card">
-        <div class="avatar">{{ (attendeeName || '?').charAt(0).toUpperCase() }}</div>
-        <div class="attendee-info">
-          <span class="label">BOOKING FOR</span>
-          <strong>{{ attendeeName || 'Guest' }}</strong>
-          <span v-if="attendeeEmail" class="attendee-email">{{ attendeeEmail }}</span>
-        </div>
-      </section>
-
-      <!-- Tickets -->
-      <section class="card section-pad">
-        <div class="section-head">
-          <span class="step">1</span>
+    <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <section class="rounded-6 border border-outline-gray-1 bg-surface-base p-5 shadow-sm sm:p-7">
+        <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span class="label">STEP ONE</span>
-            <h2>Choose a ticket</h2>
+            <Badge label="Secure checkout" theme="blue" variant="subtle" />
+            <h1 class="mt-3 text-2xl font-semibold tracking-tight text-ink-gray-9 sm:text-3xl">
+              Book your tickets
+            </h1>
+            <p class="mt-2 text-sm leading-6 text-ink-gray-6 sm:text-base">
+              {{ eventData?.event_title || eventName }}
+            </p>
           </div>
-        </div>
-
-        <div v-if="bookingOptions.loading" class="state">
-          <div class="spinner"></div>
-          Loading tickets...
-        </div>
-
-        <p v-else-if="bookingOptions.error" role="alert" class="error-box">
-          Could not load tickets. Please return to the event page and try again.
-        </p>
-
-        <p v-else-if="ticketList.length === 0" class="empty">
-          No tickets are currently available.
-        </p>
-
-        <p v-else-if="!hasAvailableTicket" class="empty">
-          All tickets for this event are sold out.
-        </p>
-
-        <div v-else class="option-list">
-          <label
-            v-for="ticket in ticketList"
-            :key="ticket.name"
-            class="option"
-            :class="{
-              selected: selectedTicket === ticket.name,
-              disabled: ticket.available_tickets < 1
-            }"
-          >
-            <span class="option-left">
-              <input
-                v-model="selectedTicket"
-                type="radio"
-                name="ticket-type"
-                :value="ticket.name"
-                :disabled="ticket.available_tickets < 1"
-                class="native-input"
-              />
-              <span class="radio-dot"></span>
-              <span>
-                <strong class="option-title">{{ ticket.ticket_name }}</strong>
-                <small
-                  class="option-sub"
-                  :class="ticket.available_tickets < 1 ? 'sold' : ''"
-                >
-                  {{ ticket.available_tickets < 1
-                    ? 'Sold out'
-                    : `${ticket.available_tickets} tickets available` }}
-                </small>
-              </span>
+          <div class="flex items-center gap-3 rounded-5 bg-surface-gray-1 px-4 py-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-full bg-surface-blue-2 text-ink-blue-7">
+              <Icon icon="lucide-user-round" class="size-5" />
             </span>
-            <strong class="option-price">{{ formatPrice(ticket.ticket_price) }}</strong>
-          </label>
+            <div class="min-w-0">
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Booking as</p>
+              <p class="mt-0.5 truncate text-sm font-semibold text-ink-gray-8">
+                {{ purchaserName || 'Your attendee profile' }}
+              </p>
+              <p v-if="purchaserEmail" class="max-w-56 truncate text-xs text-ink-gray-5">
+                {{ purchaserEmail }}
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- Add-ons -->
-      <section class="card section-pad">
-        <div class="section-head">
-          <span class="step gold">2</span>
-          <div>
-            <span class="label">STEP TWO · OPTIONAL</span>
-            <h2>Add-ons</h2>
-          </div>
-        </div>
+      <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="space-y-5">
+          <section class="rounded-6 border border-outline-gray-1 bg-surface-base p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-center gap-3">
+              <span class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-blue-2 text-sm font-semibold text-ink-blue-7">1</span>
+              <div>
+                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Step one</p>
+                <h2 class="mt-0.5 text-lg font-semibold text-ink-gray-9">Choose a ticket</h2>
+              </div>
+            </div>
 
-        <div v-if="bookingOptions.loading" class="state">
-          <div class="spinner"></div>
-          Loading add-ons...
-        </div>
+            <div v-if="bookingOptions.loading" class="flex items-center gap-3 py-5 text-sm text-ink-gray-6" role="status">
+              <span class="size-5 animate-spin rounded-full border-2 border-outline-gray-2 border-t-ink-blue-6"></span>
+              Loading tickets...
+            </div>
+            <Alert
+              v-else-if="bookingOptions.error"
+              title="Unable to load tickets"
+              description="Please return to the event page and try again."
+              theme="red"
+            />
+            <p v-else-if="ticketList.length === 0" class="rounded-5 bg-surface-gray-1 px-4 py-5 text-sm text-ink-gray-6">
+              No tickets are currently available.
+            </p>
+            <p v-else-if="!hasAvailableTicket" class="rounded-5 bg-surface-gray-1 px-4 py-5 text-sm text-ink-gray-6">
+              All tickets for this event are sold out.
+            </p>
+            <div v-else class="space-y-3">
+              <label
+                v-for="ticket in ticketList"
+                :key="ticket.name"
+                class="flex cursor-pointer items-center justify-between gap-4 rounded-5 border p-4 transition-colors"
+                :class="[
+                  selectedTicket === ticket.name
+                    ? 'border-outline-blue-3 bg-surface-blue-1'
+                    : 'border-outline-gray-1 hover:border-outline-gray-2',
+                  ticket.available_tickets < 1 ? 'cursor-not-allowed opacity-60' : ''
+                ]"
+                @click="selectTicket(ticket)"
+              >
+                <span class="flex min-w-0 items-center gap-3">
+                  <input
+                    v-model="selectedTicket"
+                    type="radio"
+                    name="ticket-type"
+                    :value="ticket.name"
+                    :disabled="ticket.available_tickets < 1"
+                    class="size-4 shrink-0 accent-ink-blue-6"
+                  />
+                  <span class="min-w-0">
+                    <span class="block font-medium text-ink-gray-9">{{ ticket.ticket_name }}</span>
+                    <span
+                      class="mt-1 block text-xs"
+                      :class="ticket.available_tickets < 1 ? 'text-ink-red-6' : 'text-ink-gray-5'"
+                    >
+                      {{ ticket.available_tickets < 1
+                        ? 'Sold out'
+                        : `${ticket.available_tickets} tickets available` }}
+                    </span>
+                  </span>
+                </span>
+                <span class="shrink-0 text-base font-semibold text-ink-gray-9">
+                  {{ formatPrice(ticket.ticket_price) }}
+                </span>
+              </label>
+            </div>
+          </section>
 
-        <p v-else-if="bookingOptions.error" role="alert" class="error-box">
-          Could not load add-ons. Please return to the event page and try again.
-        </p>
+          <section class="rounded-6 border border-outline-gray-1 bg-surface-base p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-center gap-3">
+              <span class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-blue-2 text-sm font-semibold text-ink-blue-7">2</span>
+              <div>
+                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Step two · attendee details</p>
+                <h2 class="mt-0.5 text-lg font-semibold text-ink-gray-9">Who’s attending?</h2>
+              </div>
+            </div>
 
-        <p v-else-if="addonList.length === 0" class="empty">
-          No add-ons are available for this event.
-        </p>
-
-        <div v-else class="option-list">
-          <div
-            v-for="addon in addonList"
-            :key="addon.name"
-            class="option addon"
-            :class="{
-              selected: Boolean(selectedAddons[addon.name]),
-              disabled: addon.available_stock < 1
-            }"
-          >
-            <label class="option-left">
+            <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-5 bg-surface-gray-1 p-4">
+              <label for="ticket-quantity" class="text-sm font-medium text-ink-gray-7">
+                Tickets of the selected type
+              </label>
               <input
-                type="checkbox"
-                :disabled="addon.available_stock < 1"
-                :checked="Boolean(selectedAddons[addon.name])"
-                class="native-input"
-                @change="toggleAddon(addon.name, $event)"
-              />
-              <span class="check-box">✓</span>
-              <span>
-                <strong class="option-title">{{ addon.addon_name }}</strong>
-                <small
-                  class="option-sub"
-                  :class="addon.available_stock < 1 ? 'sold' : ''"
-                >
-                  {{ addon.available_stock < 1
-                    ? 'Out of stock'
-                    : `${addon.available_stock} available` }}
-                </small>
-              </span>
-            </label>
-
-            <div class="addon-right">
-              <strong class="option-price">{{ formatPrice(addon.addon_price) }}</strong>
-              <input
-                v-if="selectedAddons[addon.name]"
-                v-model.number="selectedAddons[addon.name]"
+                id="ticket-quantity"
+                :value="ticketQuantity"
                 type="number"
                 min="1"
-                :max="addon.available_stock"
-                aria-label="Add-on quantity"
-                class="qty"
+                :max="Math.min(20, selectedTicketData?.available_tickets || 1)"
+                :disabled="!selectedTicket"
+                class="w-20 rounded border border-outline-gray-2 bg-surface-base px-3 py-2 text-center text-sm text-ink-gray-8 outline-none focus:border-outline-blue-3 focus:ring-2 focus:ring-surface-blue-2 disabled:cursor-not-allowed disabled:opacity-50"
+                @change="setTicketQuantity"
               />
             </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- Summary -->
-      <section class="summary">
-        <div class="header-decoration"></div>
+            <div class="space-y-4">
+              <article
+                v-for="(attendee, index) in attendees"
+                :key="index"
+                class="rounded-5 border border-outline-gray-1 p-4 sm:p-5"
+              >
+                <div class="mb-4 flex items-center justify-between gap-3">
+                  <h3 class="font-semibold text-ink-gray-9">Ticket {{ index + 1 }}</h3>
+                  <Badge :label="index === 0 ? 'You' : 'Guest'" theme="gray" variant="subtle" />
+                </div>
+                <div class="grid gap-4 sm:grid-cols-2">
+                  <TextInput
+                    v-model="attendee.attendee_name"
+                    label="Full name"
+                    placeholder="Enter attendee name"
+                    variant="outline"
+                  />
+                  <TextInput
+                    v-model="attendee.attendee_email"
+                    label="Email address"
+                    type="email"
+                    placeholder="attendee@example.com"
+                    variant="outline"
+                  />
+                  <TextInput
+                    v-model="attendee.attendee_phone"
+                    label="Phone number (optional)"
+                    type="tel"
+                    placeholder="Enter phone number"
+                    variant="outline"
+                    class="sm:col-span-2"
+                  />
+                </div>
+              </article>
+            </div>
+          </section>
 
-        <div class="summary-content">
-          <span class="summary-label">ORDER SUMMARY</span>
-
-          <div class="lines">
-            <div class="line">
-              <span>{{ selectedTicketData ? selectedTicketData.ticket_name : 'No ticket selected' }}</span>
-              <span>{{ selectedTicketData ? formatPrice(selectedTicketData.ticket_price) : '—' }}</span>
+          <section class="rounded-6 border border-outline-gray-1 bg-surface-base p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex items-center gap-3">
+              <span class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-amber-1 text-sm font-semibold text-ink-amber-7">3</span>
+              <div>
+                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Step three · optional</p>
+                <h2 class="mt-0.5 text-lg font-semibold text-ink-gray-9">Make it extra special</h2>
+              </div>
             </div>
 
-            <div v-for="line in selectedAddonLines" :key="line.name" class="line">
-              <span>{{ line.label }} × {{ line.quantity }}</span>
-              <span>{{ formatPrice(line.amount) }}</span>
+            <div v-if="bookingOptions.loading" class="flex items-center gap-3 py-4 text-sm text-ink-gray-6" role="status">
+              <span class="size-5 animate-spin rounded-full border-2 border-outline-gray-2 border-t-ink-blue-6"></span>
+              Loading add-ons...
             </div>
-          </div>
-
-          <div class="total-row">
-            <span>Total</span>
-            <strong>{{ formatPrice(totalAmount) }}</strong>
-          </div>
-
-          <p class="summary-note">
-            Your ticket and QR code will be available immediately after booking.
-          </p>
-
-          <p v-if="errorMessage" role="alert" class="summary-error">
-            {{ errorMessage }}
-          </p>
-
-          <button
-            class="btn-gold"
-            :disabled="registration.loading || bookingOptions.loading || !hasAvailableTicket"
-            @click="submitBooking"
-          >
-            <span v-if="registration.loading" class="spinner-small"></span>
-            <span v-if="registration.loading">Booking your ticket...</span>
-            <span v-else>Book ticket &nbsp;→</span>
-          </button>
+            <Alert
+              v-else-if="bookingOptions.error"
+              title="Unable to load add-ons"
+              description="Please return to the event page and try again."
+              theme="red"
+            />
+            <p v-else-if="addonList.length === 0" class="rounded-5 bg-surface-gray-1 px-4 py-5 text-sm text-ink-gray-6">
+              No add-ons are available for this event.
+            </p>
+            <div v-else class="space-y-4">
+              <article
+                v-for="(attendee, attendeeIndex) in attendees"
+                :key="attendeeIndex"
+                class="rounded-5 border border-outline-gray-1 p-4 sm:p-5"
+              >
+                <h3 class="mb-3 text-sm font-semibold text-ink-gray-8">Ticket {{ attendeeIndex + 1 }} add-ons</h3>
+                <div class="space-y-2">
+                  <div
+                    v-for="addon in addonList"
+                    :key="addon.name"
+                    class="flex items-center justify-between gap-4 rounded-5 border border-outline-gray-1 px-3 py-3"
+                    :class="addonRemaining(addon.name, attendeeIndex) < 1 && !attendee.addons[addon.name] ? 'opacity-60' : ''"
+                  >
+                    <label class="flex min-w-0 cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        :disabled="addonRemaining(addon.name, attendeeIndex) < 1 && !attendee.addons[addon.name]"
+                        :checked="Boolean(attendee.addons[addon.name])"
+                        class="mt-0.5 size-4 shrink-0 accent-ink-blue-6"
+                        @change="toggleAddon(attendee, addon.name, attendeeIndex, $event)"
+                      />
+                      <span class="min-w-0">
+                        <span class="block text-sm font-medium text-ink-gray-8">{{ addon.addon_name }}</span>
+                        <span class="mt-1 block text-xs text-ink-gray-5">
+                          {{ addonRemaining(addon.name, attendeeIndex) < 1
+                            ? 'Out of stock'
+                            : `${addonRemaining(addon.name, attendeeIndex)} available` }}
+                        </span>
+                      </span>
+                    </label>
+                    <div class="flex shrink-0 items-center gap-3">
+                      <span class="text-sm font-semibold text-ink-gray-8">{{ formatPrice(addon.addon_price) }}</span>
+                      <input
+                        v-if="attendee.addons[addon.name]"
+                        :value="attendee.addons[addon.name]"
+                        type="number"
+                        min="1"
+                        :max="addonRemaining(addon.name, attendeeIndex)"
+                        aria-label="Add-on quantity"
+                        class="w-16 rounded border border-outline-gray-2 bg-surface-base px-2 py-1.5 text-center text-sm text-ink-gray-8 outline-none focus:border-outline-blue-3"
+                        @change="setAddonQuantity(attendee, addon.name, attendeeIndex, $event)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
         </div>
-      </section>
 
-    </div>
-  </main>
+        <aside class="lg:sticky lg:top-6">
+          <section class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-sm">
+            <div class="border-b border-outline-gray-1 bg-surface-gray-1 px-5 py-4">
+              <h2 class="font-semibold text-ink-gray-9">Order summary</h2>
+              <p class="mt-1 text-xs text-ink-gray-5">Review your booking before confirming.</p>
+            </div>
+            <div class="space-y-4 p-5">
+              <div class="flex items-start justify-between gap-3 text-sm">
+                <span class="text-ink-gray-6">
+                  {{ selectedTicketData ? `${selectedTicketData.ticket_name} × ${attendees.length}` : 'No ticket selected' }}
+                </span>
+                <span class="shrink-0 font-medium text-ink-gray-8">
+                  {{ selectedTicketData ? formatPrice(Number(selectedTicketData.ticket_price) * attendees.length) : '—' }}
+                </span>
+              </div>
+              <div
+                v-for="line in selectedAddonLines"
+                :key="line.key"
+                class="flex items-start justify-between gap-3 text-sm"
+              >
+                <span class="text-ink-gray-6">{{ line.label }} × {{ line.quantity }}</span>
+                <span class="shrink-0 font-medium text-ink-gray-8">{{ formatPrice(line.amount) }}</span>
+              </div>
+
+              <div class="flex items-center justify-between border-t border-outline-gray-1 pt-4 text-sm">
+                <span class="text-ink-gray-6">Total tickets</span>
+                <span class="font-semibold text-ink-gray-8">{{ attendees.length }}</span>
+              </div>
+              <div class="flex items-end justify-between border-t border-outline-gray-1 pt-4">
+                <span class="text-sm font-medium text-ink-gray-7">Total</span>
+                <span class="text-2xl font-semibold tracking-tight text-ink-gray-9">{{ formatPrice(totalAmount) }}</span>
+              </div>
+
+              <Alert
+                v-if="errorMessage"
+                title="Booking needs attention"
+                theme="red"
+              >
+                <template #description>
+                  <p class="whitespace-pre-line">{{ errorMessage }}</p>
+                </template>
+              </Alert>
+
+              <Button
+                label="Confirm booking"
+                icon-right="lucide-arrow-right"
+                size="lg"
+                variant="solid"
+                theme="blue"
+                class="w-full"
+                :loading="registration.loading"
+                :disabled="registration.loading || bookingOptions.loading || !hasAvailableTicket || !selectedTicket"
+                @click="submitBooking"
+              />
+              <p class="flex items-start gap-2 text-xs leading-5 text-ink-gray-5">
+                <Icon icon="lucide-shield-check" class="mt-0.5 size-4 shrink-0 text-ink-green-6" />
+                Your ticket and QR code will be available immediately after booking.
+              </p>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
 </template>
-
-<style scoped>
-.page {
-  min-height: 100vh;
-  background: #f1f3f8;
-  font-family: Arial, sans-serif;
-  color: #202b43;
-  padding-bottom: 50px;
-}
-
-/* Hero */
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #ffffff;
-  padding-bottom: 70px;
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 2;
-  max-width: 760px;
-  margin: auto;
-  padding: 22px 24px 0;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 300px;
-  height: 300px;
-  right: -90px;
-  top: -120px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 34px rgba(255, 255, 255, 0.04),
-              0 0 0 70px rgba(255, 255, 255, 0.035);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.logo-icon {
-  color: #f6d58c;
-  font-size: 20px;
-}
-
-.logo-text {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 3px;
-}
-
-.btn-glass {
-  padding: 10px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-glass:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.hero-text {
-  margin-top: 44px;
-}
-
-.badge-gold {
-  display: inline-block;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #182d58;
-  background: #f6d58c;
-}
-
-.hero-text h1 {
-  margin: 16px 0 8px;
-  font-size: 38px;
-  font-weight: 750;
-  color: #ffffff;
-}
-
-.hero-text p {
-  margin: 0;
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-/* Layout */
-.container {
-  max-width: 760px;
-  margin: -40px auto 0;
-  padding: 0 24px;
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.card {
-  background: #ffffff;
-  border-radius: 18px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-}
-
-.section-pad {
-  padding: 30px 32px;
-}
-
-.label {
-  display: block;
-  color: #8791a5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-/* Attendee */
-.attendee-card {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 22px 28px;
-}
-
-.avatar {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #f6d58c;
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.attendee-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.attendee-info strong {
-  font-size: 18px;
-  color: #1c315d;
-}
-
-.attendee-email {
-  font-size: 13px;
-  color: #7b8495;
-  overflow-wrap: anywhere;
-}
-
-/* Section head */
-.section-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-
-.section-head h2 {
-  margin: 4px 0 0;
-  font-size: 23px;
-  font-weight: 750;
-  color: #1c315d;
-}
-
-.step {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #354e85;
-  color: #ffffff;
-  font-weight: 700;
-}
-
-.step.gold {
-  background: #f6d58c;
-  color: #182d58;
-}
-
-/* Options */
-.option-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 18px 20px;
-  border: 1.5px solid #e3e7ef;
-  border-radius: 14px;
-  background: #fbfcfe;
-  cursor: pointer;
-  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s, transform 0.15s;
-}
-
-.option:hover:not(.disabled) {
-  border-color: #b8c7ee;
-  transform: translateY(-1px);
-}
-
-.option.selected {
-  border-color: #354e85;
-  background: #f3f6fd;
-  box-shadow: 0 0 0 4px rgba(53, 78, 133, 0.1);
-}
-
-.option.disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.option-left {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  cursor: inherit;
-  min-width: 0;
-}
-
-.native-input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.radio-dot,
-.check-box {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  border: 2px solid #cbd2df;
-  background: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-}
-
-.radio-dot {
-  border-radius: 50%;
-}
-
-.check-box {
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: transparent;
-}
-
-.option.selected .radio-dot {
-  border-color: #354e85;
-  background: radial-gradient(circle, #354e85 45%, #ffffff 50%);
-}
-
-.option.selected .check-box {
-  border-color: #354e85;
-  background: #354e85;
-  color: #ffffff;
-}
-
-.native-input:focus-visible ~ .radio-dot,
-.native-input:focus-visible ~ .check-box {
-  box-shadow: 0 0 0 4px rgba(53, 78, 133, 0.25);
-}
-
-.option-title {
-  display: block;
-  font-size: 16px;
-  color: #26344f;
-}
-
-.option-sub {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  color: #7b8495;
-}
-
-.option-sub.sold {
-  color: #a33a2a;
-  font-weight: 700;
-}
-
-.option-price {
-  font-size: 18px;
-  color: #1c315d;
-}
-
-.addon-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.qty {
-  width: 70px;
-  padding: 9px 10px;
-  border: 1.5px solid #cbd2df;
-  border-radius: 9px;
-  background: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  color: #26344f;
-  text-align: center;
-  outline: none;
-}
-
-.qty:focus {
-  border-color: #354e85;
-  box-shadow: 0 0 0 4px rgba(53, 78, 133, 0.12);
-}
-
-.empty {
-  margin: 0;
-  color: #8993a6;
-  font-size: 14px;
-}
-
-/* Summary */
-.summary {
-  position: relative;
-  overflow: hidden;
-  border-radius: 18px;
-  padding: 32px 34px;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #ffffff;
-  box-shadow: 0 15px 45px rgba(25, 40, 75, 0.2);
-}
-
-.summary-content {
-  position: relative;
-  z-index: 2;
-}
-
-.summary-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 3px;
-  color: #c5d4f5;
-}
-
-.lines {
-  margin-top: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.line {
-  display: flex;
-  justify-content: space-between;
-  gap: 14px;
-  font-size: 14px;
-  color: #d7e0f5;
-}
-
-.total-row {
-  margin-top: 20px;
-  padding-top: 18px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.3);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.total-row span {
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-.total-row strong {
-  font-size: 30px;
-  color: #f6d58c;
-}
-
-.summary-note {
-  margin: 14px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: #c5d4f5;
-}
-
-.summary-error {
-  margin: 16px 0 0;
-  padding: 12px 14px;
-  white-space: pre-line;
-  font-size: 13px;
-  color: #ffd7d1;
-  background: rgba(220, 70, 50, 0.25);
-  border: 1px solid rgba(255, 180, 170, 0.4);
-  border-radius: 10px;
-}
-
-.btn-gold {
-  margin-top: 22px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 17px;
-  border: none;
-  border-radius: 10px;
-  background: #f6d58c;
-  color: #182d58;
-  font-size: 16px;
-  font-weight: 750;
-  cursor: pointer;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
-  transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s;
-}
-
-.btn-gold:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
-}
-
-.btn-gold:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* States */
-.state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px;
-  color: #6b7589;
-}
-
-.error-box {
-  margin: 0;
-  padding: 14px 16px;
-  font-size: 14px;
-  color: #a33a2a;
-  background: #fdecea;
-  border: 1px solid #f6c9c3;
-  border-radius: 12px;
-}
-
-.spinner {
-  width: 24px;
-  height: 24px;
-  border: 3px solid #dfe5f2;
-  border-top-color: #354e85;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner-small {
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(24, 45, 88, 0.3);
-  border-top-color: #182d58;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 620px) {
-  .hero-inner {
-    padding: 18px 16px 0;
-  }
-
-  .logo-text {
-    font-size: 11px;
-    letter-spacing: 2px;
-  }
-
-  .hero-text {
-    margin-top: 32px;
-  }
-
-  .hero-text h1 {
-    font-size: 28px;
-  }
-
-  .container {
-    padding: 0 12px;
-  }
-
-  .section-pad {
-    padding: 24px 18px;
-  }
-
-  .summary {
-    padding: 26px 22px;
-  }
-
-  .btn-glass {
-    padding: 9px 12px;
-    font-size: 13px;
-  }
-}
-</style>

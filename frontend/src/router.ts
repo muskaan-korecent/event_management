@@ -1,4 +1,5 @@
 
+import { createResource } from 'frappe-ui'
 import { createRouter, createWebHistory } from 'vue-router'
 
 export const router = createRouter({
@@ -6,7 +7,7 @@ export const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: '/register'
+      redirect: '/events'
     },
     {
       path: '/register',
@@ -29,6 +30,10 @@ export const router = createRouter({
       component: () => import('./pages/Ticket.vue')
     },
     {
+      path: '/booking/:reference',
+      component: () => import('./pages/BookingConfirmation.vue')
+    },
+    {
       path: '/gate-scanner',
       component: () => import('./pages/GateScanner.vue')
     },
@@ -47,13 +52,23 @@ export const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
-  const requiresAttendee = to.path === '/events'
-    || to.path.startsWith('/event/')
-    || to.path.startsWith('/book-ticket/')
-    || to.path.startsWith('/ticket/')
+router.beforeEach(async (to) => {
+  const requiresAuthentication = [
+    '/book-ticket/',
+    '/booking/',
+    '/ticket/',
+    '/my-registrations',
+  ].some(path => to.path.startsWith(path))
 
-  if (requiresAttendee && !localStorage.getItem('event_attendee_id')) {
+  if (!requiresAuthentication) {
+    return true
+  }
+
+  const loggedInUser = await createResource({
+    url: 'event_management.event_management.doctype.event_attendee.api.get_session_user'
+  }).fetch() as string
+
+  if (loggedInUser === 'Guest') {
     return {
       path: '/register',
       query: { returnTo: to.fullPath }

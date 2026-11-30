@@ -1,5 +1,15 @@
 <script setup>
-import { createResource } from 'frappe-ui'
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Icon,
+  Select,
+  createResource,
+  toast,
+} from 'frappe-ui'
+import { BarChart, ChartCard, DonutChart, NumberCard } from 'frappe-ui/charts'
 import { computed, ref, watch } from 'vue'
 
 const selectedEvent = ref('')
@@ -10,10 +20,113 @@ const report = createResource({
 })
 
 const data = computed(() => report.data || {})
+const attendees = computed(() => data.value.attendees || [])
+
+const eventOptions = computed(() => [
+  { label: 'All my events', value: '' },
+  ...(data.value.events || []).map(event => ({
+    label: event.event_title,
+    value: event.name,
+  })),
+])
+
+const eventTitleByName = computed(() => new Map(
+  (data.value.events || []).map(event => [event.name, event.event_title])
+))
+
+const attendanceBreakdown = computed(() => [
+  {
+    status: 'Checked In',
+    count: Number(data.value.checked_in || 0),
+  },
+  {
+    status: 'Not Checked In',
+    count: Number(data.value.not_checked_in || 0),
+  },
+])
+
+const eventAttendance = computed(() => {
+  const grouped = new Map()
+
+  for (const attendee of attendees.value) {
+    const eventName = attendee.event || ''
+    const eventTitle = eventTitleByName.value.get(eventName) || eventName || 'Unknown event'
+    let row = grouped.get(eventName)
+
+    if (!row) {
+      row = {
+        event: eventTitle,
+        checked_in: 0,
+        not_checked_in: 0,
+      }
+      grouped.set(eventName, row)
+    }
+
+    if (attendee.registration_status === 'Checked In') {
+      row.checked_in += 1
+    } else {
+      row.not_checked_in += 1
+    }
+  }
+
+  return [...grouped.values()].sort((a, b) => a.event.localeCompare(b.event))
+})
+
+const metrics = computed(() => [
+  {
+    key: 'registrations',
+    title: 'Total registrations',
+    value: Number(data.value.total_registrations || 0),
+    iconClass: 'bg-surface-blue-2 text-ink-blue-7',
+  },
+  {
+    key: 'checked-in',
+    title: 'Checked in',
+    value: Number(data.value.checked_in || 0),
+    iconClass: 'bg-surface-green-2 text-ink-green-7',
+    progress: {
+      value: Number(data.value.attendance_percentage || 0),
+      color: 'var(--surface-green-7)',
+    },
+  },
+  {
+    key: 'pending',
+    title: 'Not checked in',
+    value: Number(data.value.not_checked_in || 0),
+    iconClass: 'bg-surface-amber-2 text-ink-amber-7',
+  },
+  {
+    key: 'attendance',
+    title: 'Attendance rate',
+    value: Number(data.value.attendance_percentage || 0),
+    suffix: '%',
+    iconClass: 'bg-surface-violet-2 text-ink-violet-7',
+  },
+])
+
+const eventSeries = {
+  checked_in: {
+    label: 'Checked in',
+    color: 'var(--surface-green-6)',
+  },
+  not_checked_in: {
+    label: 'Not checked in',
+    color: 'var(--surface-amber-6)',
+  },
+}
+
+const attendanceColors = {
+  'Checked In': 'var(--surface-green-6)',
+  'Not Checked In': 'var(--surface-amber-6)',
+}
 
 watch(selectedEvent, (event) => {
   report.reload(event ? { event } : {})
 })
+
+function refreshReport() {
+  report.reload(selectedEvent.value ? { event: selectedEvent.value } : {})
+}
 
 function formatDate(value) {
   if (!value) return '-'
@@ -21,21 +134,27 @@ function formatDate(value) {
   return new Date(value).toLocaleString('en-IN')
 }
 
-function exportAttendees() {
-  const attendees = data.value.attendees || []
+function formatCount(value) {
+  return new Intl.NumberFormat('en-IN', {
+    maximumFractionDigits: 0,
+  }).format(value)
+}
 
-  if (!attendees.length) {
-    alert('No attendees available to export.')
+function eventTitle(eventName) {
+  return eventTitleByName.value.get(eventName) || eventName || '-'
+}
+
+function exportAttendees() {
+  if (!attendees.value.length) {
+    toast.warning('No attendees available to export.')
     return
   }
 
   const headers = ['name', 'email']
-
-  const rows = attendees.map(item => [
+  const rows = attendees.value.map(item => [
     item.attendee_name,
     item.attendee_email,
   ])
-
   const csv = [headers, ...rows]
     .map(row =>
       row.map(value =>
@@ -43,11 +162,9 @@ function exportAttendees() {
       ).join(',')
     )
     .join('\n')
-
   const blob = new Blob(['\uFEFF' + csv], {
     type: 'text/csv;charset=utf-8;',
   })
-
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
 
@@ -56,779 +173,283 @@ function exportAttendees() {
   link.click()
 
   URL.revokeObjectURL(url)
-}
-
-// Display-only helper
-function initial(name) {
-  return String(name || '?').trim().charAt(0).toUpperCase() || '?'
+  toast.success('Attendee list exported', {
+    description: `${attendees.value.length} attendees included.`,
+  })
 }
 </script>
 
 <template>
-  <div class="page">
-
-    <!-- Hero -->
-    <header class="hero">
-      <div class="header-decoration"></div>
-
-      <div class="hero-inner">
-        <div class="topline">
-          <div class="logo">
-            <span class="logo-icon">✦</span>
-            <span class="logo-text">EVENT MANAGEMENT</span>
+  <div class="min-h-full bg-surface-gray-1">
+    <header class="border-b border-outline-gray-1 bg-surface-base">
+      <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 place-items-center rounded-lg bg-surface-blue-2 text-ink-blue-7">
+              <Icon icon="lucide-scan-line" class="size-5" />
+            </div>
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                Event Management
+              </p>
+              <p class="text-base font-semibold text-ink-gray-9">Organizer workspace</p>
+            </div>
           </div>
 
-          <div class="header-actions">
-            <button
-              class="btn-glass"
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              label="Refresh"
+              icon-left="lucide-refresh-cw"
+              :loading="report.loading"
+              @click="refreshReport"
+            />
+            <Button
+              label="Export CSV"
+              icon-left="lucide-download"
+              variant="outline"
               :disabled="report.loading"
-              @click="report.reload(selectedEvent ? { event: selectedEvent } : {})"
-            >
-              <span v-if="report.loading" class="spinner-small"></span>
-              <span v-else>↻</span>
-              &nbsp;Refresh
-            </button>
-
-            <button class="btn-gold" @click="exportAttendees">
-              ↓ &nbsp;Export CSV
-            </button>
+              @click="exportAttendees"
+            />
           </div>
         </div>
 
-        <div class="hero-text">
-          <span class="badge-gold">ORGANIZER</span>
-          <h1>Check-in Report</h1>
-          <p>Track attendee arrivals and event attendance.</p>
+        <div class="mt-5">
+          <Badge label="Organizer report" theme="blue" variant="subtle" />
+          <h1 class="mt-2 text-2xl font-semibold text-ink-gray-9 sm:text-3xl">
+            Check-in report
+          </h1>
+          <p class="mt-1 text-sm text-ink-gray-6 sm:text-base">
+            Track attendee arrivals and event attendance.
+          </p>
         </div>
       </div>
     </header>
 
-    <main class="container">
-
-      <!-- Filter -->
-      <section class="filter-card">
-        <label for="event" class="label">FILTER BY EVENT</label>
-
-        <div class="select-wrap">
-          <select id="event" v-model="selectedEvent">
-            <option value="">All My Events</option>
-            <option
-              v-for="event in data.events || []"
-              :key="event.name"
-              :value="event.name"
-            >
-              {{ event.event_title }}
-            </option>
-          </select>
-          <span class="select-arrow">▾</span>
+    <main class="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      <section
+        class="flex flex-col gap-4 rounded-6 border border-outline-gray-1 bg-surface-base p-4 sm:flex-row sm:items-end sm:justify-between"
+        aria-label="Report filters"
+      >
+        <div class="max-w-xl">
+          <h2 class="text-sm font-medium text-ink-gray-8">Report scope</h2>
+          <p class="mt-1 text-sm text-ink-gray-5">
+            Choose an event to see its attendance, or view all your events.
+          </p>
         </div>
+        <Select
+          v-model="selectedEvent"
+          label="Filter by event"
+          :options="eventOptions"
+          size="md"
+          variant="outline"
+          class="w-full sm:w-80"
+        />
       </section>
 
-      <div v-if="report.loading" class="message">
-        <div class="spinner"></div>
-        Loading check-in report...
-      </div>
-
-      <div v-else-if="report.error" class="error-box">
-        Unable to load report. Please check your login and permissions.
-      </div>
+      <Alert
+        v-if="report.error"
+        title="Unable to load check-in report"
+        description="Please check your login and permissions, then try again."
+        theme="red"
+      >
+        <template #actions>
+          <Button
+            label="Try again"
+            icon-left="lucide-refresh-cw"
+            size="sm"
+            variant="outline"
+            @click="refreshReport"
+          />
+        </template>
+      </Alert>
 
       <template v-else>
+        <section aria-label="Attendance summary" class="metric-grid">
+          <NumberCard
+            v-for="metric in metrics"
+            :key="metric.key"
+            :title="metric.title"
+            :value="metric.value"
+            :suffix="metric.suffix"
+            :progress="metric.progress"
+            :loading="report.loading"
+          >
+            <template #title-suffix>
+              <span class="grid size-7 place-items-center rounded-md" :class="metric.iconClass">
+                <Icon
+                  v-if="metric.key === 'registrations'"
+                  icon="lucide-ticket-check"
+                  class="size-4"
+                />
+                <Icon
+                  v-else-if="metric.key === 'checked-in'"
+                  icon="lucide-circle-check"
+                  class="size-4"
+                />
+                <Icon
+                  v-else-if="metric.key === 'pending'"
+                  icon="lucide-clock-3"
+                  class="size-4"
+                />
+                <Icon v-else icon="lucide-chart-no-axes-column-increasing" class="size-4" />
+              </span>
+            </template>
+          </NumberCard>
+        </section>
 
-        <!-- Stats -->
-        <div class="stats-grid">
+        <section aria-label="Attendance charts" class="chart-grid">
+          <ChartCard class="h-[360px]">
+            <DonutChart
+              class="h-full"
+              title="Attendance breakdown"
+              subtitle="Checked in compared with remaining registrations"
+              :data="attendanceBreakdown"
+              category="status"
+              value="count"
+              center-label="Registrations"
+              :format="formatCount"
+              :colors="attendanceColors"
+              :loading="report.loading"
+            >
+              <template #empty>
+                <div class="flex h-full flex-col items-center justify-center text-center">
+                  <Icon icon="lucide-chart-pie" class="size-8 text-ink-gray-4" />
+                  <p class="mt-2 text-sm font-medium text-ink-gray-7">
+                    No attendance data yet
+                  </p>
+                  <p class="mt-1 text-sm text-ink-gray-5">
+                    The chart will appear when attendees register.
+                  </p>
+                </div>
+              </template>
+            </DonutChart>
+          </ChartCard>
 
-          <div class="stat-card">
-            <div class="stat-icon blue">🎟️</div>
-            <span class="label">TOTAL REGISTRATIONS</span>
-            <h2>{{ data.total_registrations || 0 }}</h2>
-          </div>
+          <ChartCard class="h-[360px]">
+            <BarChart
+              class="h-full"
+              title="Check-ins by event"
+              subtitle="Checked in and remaining attendees"
+              :data="eventAttendance"
+              x="event"
+              :y="['checked_in', 'not_checked_in']"
+              :series-config="eventSeries"
+              :stacked="true"
+              :horizontal="true"
+              :y-axis="{ integer: true }"
+              :loading="report.loading"
+            >
+              <template #empty>
+                <div class="flex h-full flex-col items-center justify-center text-center">
+                  <Icon icon="lucide-calendar-x" class="size-8 text-ink-gray-4" />
+                  <p class="mt-2 text-sm font-medium text-ink-gray-7">
+                    No event registrations yet
+                  </p>
+                  <p class="mt-1 text-sm text-ink-gray-5">
+                    Event check-in totals will appear here.
+                  </p>
+                </div>
+              </template>
+            </BarChart>
+          </ChartCard>
+        </section>
 
-          <div class="stat-card">
-            <div class="stat-icon green">✔</div>
-            <span class="label">CHECKED IN</span>
-            <h2 class="green-text">{{ data.checked_in || 0 }}</h2>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-icon amber">◷</div>
-            <span class="label">NOT CHECKED IN</span>
-            <h2 class="amber-text">{{ data.not_checked_in || 0 }}</h2>
-          </div>
-
-          <div class="stat-card attendance">
-            <div class="header-decoration small"></div>
-            <div class="attendance-content">
-              <div>
-                <span class="label">ATTENDANCE</span>
-                <h2>{{ data.attendance_percentage || 0 }}%</h2>
-              </div>
-
-              <div
-                class="ring"
-                :style="{
-                  background: `conic-gradient(#f6d58c ${Number(data.attendance_percentage || 0) * 3.6}deg, rgba(255,255,255,0.18) 0deg)`
-                }"
-              >
-                <span class="ring-inner">✦</span>
-              </div>
+        <section class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-gray-1 px-5 py-4">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                Attendees
+              </p>
+              <h2 class="mt-1 text-lg font-semibold text-ink-gray-9">
+                Attendee details
+              </h2>
             </div>
+            <Badge
+              :label="`${formatCount(data.total_registrations || 0)} registrations`"
+              theme="gray"
+            />
           </div>
 
-        </div>
-
-        <!-- Attendee table -->
-        <section class="card">
-          <div class="section-head">
-            <span class="label">ATTENDEES</span>
-            <h3>Attendee Details</h3>
+          <div v-if="report.loading" class="space-y-3 p-5" role="status">
+            <div v-for="row in 4" :key="row" class="h-10 animate-pulse rounded-4 bg-surface-gray-1"></div>
+            <span class="sr-only">Loading attendees</span>
           </div>
 
-          <div v-if="data.attendees?.length" class="table-wrapper">
-            <table>
-              <thead>
+          <div v-else-if="attendees.length" class="overflow-x-auto">
+            <table class="w-full min-w-[760px] border-collapse text-left">
+              <thead class="bg-surface-gray-1">
                 <tr>
-                  <th>Attendee</th>
-                  <th>Event</th>
-                  <th>Status</th>
-                  <th>Check-in Time</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Attendee</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Event</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Status</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Check-in time</th>
                 </tr>
               </thead>
-
               <tbody>
                 <tr
-                  v-for="attendee in data.attendees"
+                  v-for="attendee in attendees"
                   :key="attendee.name"
+                  class="border-t border-outline-gray-1"
                 >
-                  <td>
-                    <div class="person">
-                      <span class="avatar">{{ initial(attendee.attendee_name) }}</span>
-                      <div class="person-info">
-                        <strong>{{ attendee.attendee_name }}</strong>
-                        <small>{{ attendee.attendee_email }}</small>
+                  <td class="px-5 py-3">
+                    <div class="flex items-center gap-3">
+                      <Avatar
+                        :label="attendee.attendee_name || '?'"
+                        size="lg"
+                        theme="blue"
+                      />
+                      <div class="min-w-0">
+                        <p class="truncate text-sm font-medium text-ink-gray-8">
+                          {{ attendee.attendee_name || 'Unknown attendee' }}
+                        </p>
+                        <p class="truncate text-xs text-ink-gray-5">
+                          {{ attendee.attendee_email }}
+                        </p>
                       </div>
                     </div>
                   </td>
-
-                  <td class="event-cell">{{ attendee.event }}</td>
-
-                  <td>
-                    <span
-                      class="badge"
-                      :class="attendee.registration_status === 'Checked In'
-                        ? 'badge-green'
-                        : 'badge-amber'"
-                    >
-                      ● {{ attendee.registration_status }}
-                    </span>
+                  <td class="px-5 py-3 text-sm text-ink-gray-7">
+                    {{ eventTitle(attendee.event) }}
                   </td>
-
-                  <td class="date-cell">{{ formatDate(attendee.checkin_time) }}</td>
+                  <td class="px-5 py-3">
+                    <Badge
+                      :label="attendee.registration_status"
+                      :theme="attendee.registration_status === 'Checked In' ? 'green' : 'amber'"
+                    />
+                  </td>
+                  <td class="whitespace-nowrap px-5 py-3 text-sm text-ink-gray-6">
+                    {{ formatDate(attendee.checkin_time) }}
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div v-else class="empty-state">
-            <div class="empty-icon">📋</div>
-            <p>No attendee registrations found.</p>
+          <div v-else class="px-5 py-10 text-center">
+            <Icon icon="lucide-users-round" class="mx-auto size-8 text-ink-gray-4" />
+            <p class="mt-3 text-sm font-medium text-ink-gray-7">
+              No attendee registrations found
+            </p>
+            <p class="mt-1 text-sm text-ink-gray-5">
+              Try selecting a different event or check back later.
+            </p>
           </div>
         </section>
-
       </template>
     </main>
-
-   
   </div>
 </template>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  background: #f1f3f8;
-  font-family: Arial, sans-serif;
-  color: #202b43;
-}
-
-/* Hero */
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #ffffff;
-  padding-bottom: 70px;
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 2;
-  max-width: 1100px;
-  margin: auto;
-  padding: 22px 24px 0;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  right: -90px;
-  top: -130px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 36px rgba(255, 255, 255, 0.04),
-              0 0 0 76px rgba(255, 255, 255, 0.035);
-}
-
-.header-decoration.small {
-  width: 150px;
-  height: 150px;
-  right: -50px;
-  top: -60px;
-  box-shadow: 0 0 0 18px rgba(255, 255, 255, 0.04);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.logo-icon {
-  color: #f6d58c;
-  font-size: 20px;
-}
-
-.logo-text {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 3px;
-}
-
-.header-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.hero-text {
-  margin-top: 44px;
-}
-
-.badge-gold {
-  display: inline-block;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #182d58;
-  background: #f6d58c;
-}
-
-.hero-text h1 {
-  margin: 16px 0 8px;
-  font-size: 38px;
-  font-weight: 750;
-  color: #ffffff;
-}
-
-.hero-text p {
-  margin: 0;
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-/* Layout */
-.container {
-  max-width: 1100px;
-  margin: -40px auto 0;
-  padding: 0 24px 40px;
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.label {
-  display: block;
-  color: #8791a5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-/* Filter */
-.filter-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 18px 26px;
-  background: #ffffff;
-  border-radius: 16px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-}
-
-.select-wrap {
-  position: relative;
-  min-width: 260px;
-}
-
-.select-wrap select {
-  width: 100%;
-  appearance: none;
-  padding: 12px 40px 12px 16px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #26344f;
-  background: #f7f8fc;
-  border: 1.5px solid #e3e7ef;
-  border-radius: 10px;
-  outline: none;
-  cursor: pointer;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.select-wrap select:focus {
-  border-color: #354e85;
-  box-shadow: 0 0 0 4px rgba(53, 78, 133, 0.12);
-}
-
-.select-arrow {
-  position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #8791a5;
-  pointer-events: none;
-}
-
-/* Stats */
-.stats-grid {
+.metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 1rem;
 }
 
-.stat-card {
-  position: relative;
-  overflow: hidden;
-  padding: 22px;
-  background: #ffffff;
-  border-radius: 16px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.stat-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 45px rgba(25, 40, 75, 0.16);
-}
-
-.stat-icon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 16px;
-}
-
-.stat-icon.blue {
-  background: #e8edf9;
-}
-
-.stat-icon.green {
-  background: #e4f6eb;
-  color: #18764a;
-}
-
-.stat-icon.amber {
-  background: #fff2d8;
-  color: #986817;
-}
-
-.stat-card h2 {
-  margin: 8px 0 0;
-  font-size: 32px;
-  font-weight: 750;
-  color: #1c315d;
-}
-
-.green-text {
-  color: #18764a !important;
-}
-
-.amber-text {
-  color: #c27b18 !important;
-}
-
-.stat-card.attendance {
-  background: linear-gradient(125deg, #182d58, #354e85);
-}
-
-.attendance .label {
-  color: #c5d4f5;
-}
-
-.attendance h2 {
-  color: #f6d58c;
-  margin-top: 14px;
-}
-
-.attendance-content {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 100%;
-}
-
-.ring {
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-}
-
-.ring-inner {
-  width: 46px;
-  height: 46px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #243c6e;
-  color: #f6d58c;
-  font-size: 18px;
-}
-
-/* Cards */
-.card {
-  background: #ffffff;
-  border-radius: 18px;
-  padding: 28px 30px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-}
-
-.section-head {
-  margin-bottom: 22px;
-}
-
-.section-head h3 {
-  margin: 6px 0 0;
-  font-size: 22px;
-  font-weight: 750;
-  color: #1c315d;
-}
-
-/* Table */
-.table-wrapper {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-th {
-  padding: 12px 14px;
-  text-align: left;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: #8791a5;
-  background: #f7f8fc;
-  white-space: nowrap;
-}
-
-th:first-child {
-  border-radius: 10px 0 0 10px;
-}
-
-th:last-child {
-  border-radius: 0 10px 10px 0;
-}
-
-td {
-  padding: 14px;
-  border-bottom: 1px solid #eef1f7;
-  vertical-align: middle;
-  color: #3c4963;
-}
-
-tbody tr {
-  transition: background 0.15s;
-}
-
-tbody tr:hover {
-  background: #f7f9fe;
-}
-
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.person {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.avatar {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #f6d58c;
-  font-weight: 700;
-}
-
-.person-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.person-info strong {
-  color: #26344f;
-  white-space: nowrap;
-}
-
-.person-info small {
-  color: #8993a6;
-  font-size: 12px;
-}
-
-.event-cell {
-  font-weight: 600;
-  color: #1c315d;
-}
-
-.date-cell {
-  white-space: nowrap;
-  color: #7b8495;
-}
-
-/* Badges */
-.badge {
-  display: inline-block;
-  padding: 6px 12px;
-  border-radius: 30px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.badge-green {
-  color: #18764a;
-  background: #e4f6eb;
-}
-
-.badge-amber {
-  color: #986817;
-  background: #fff2d8;
-}
-
-/* Buttons */
-.btn-glass {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-glass:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.btn-glass:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.btn-gold {
-  padding: 10px 20px;
-  border: none;
-  border-radius: 9px;
-  background: #f6d58c;
-  color: #182d58;
-  font-size: 14px;
-  font-weight: 750;
-  cursor: pointer;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.btn-gold:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25);
-}
-
-/* States */
-.message {
-  background: #ffffff;
-  padding: 56px 30px;
-  border-radius: 18px;
-  text-align: center;
-  color: #6b7589;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-}
-
-.error-box {
-  padding: 22px;
-  text-align: center;
-  color: #a33a2a;
-  background: #fdecea;
-  border: 1px solid #f6c9c3;
-  border-radius: 16px;
-}
-
-.empty-state {
-  padding: 30px 0 10px;
-  text-align: center;
-  color: #8993a6;
-}
-
-.empty-state p {
-  margin: 8px 0 0;
-  font-size: 14px;
-}
-
-.empty-icon {
-  font-size: 40px;
-}
-
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 3px solid #dfe5f2;
-  border-top-color: #354e85;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner-small {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.footer {
-  padding: 22px;
-  text-align: center;
-  font-size: 12px;
-  color: #8b94a5;
-}
-
-@media (max-width: 960px) {
-  .stats-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 600px) {
-  .hero-inner {
-    padding: 18px 16px 0;
-  }
-
-  .logo-text {
-    font-size: 11px;
-    letter-spacing: 2px;
-  }
-
-  .hero-text {
-    margin-top: 32px;
-  }
-
-  .hero-text h1 {
-    font-size: 28px;
-  }
-
-  .container {
-    padding: 0 12px 30px;
-  }
-
-  .filter-card {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .select-wrap {
-    min-width: 0;
-  }
-
-  .stats-grid {
-    gap: 12px;
-  }
-
-  .stat-card {
-    padding: 16px;
-  }
-
-  .stat-card h2 {
-    font-size: 26px;
-  }
-
-  .ring {
-    width: 52px;
-    height: 52px;
-  }
-
-  .ring-inner {
-    width: 36px;
-    height: 36px;
-    font-size: 14px;
-  }
-
-  .card {
-    padding: 22px 18px;
-  }
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: 1rem;
 }
 </style>

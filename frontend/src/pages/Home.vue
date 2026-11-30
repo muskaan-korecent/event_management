@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { createResource } from 'frappe-ui'
+import { Alert, Badge, Button, Icon, TextInput, createResource } from 'frappe-ui'
+import { ChartCard } from 'frappe-ui/charts'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+const searchQuery = ref('')
 
 interface Event {
   name: string
@@ -17,564 +19,320 @@ interface Event {
 
 const events = createResource({
   url: 'event_management.event_management.doctype.managed_event.managed_event.get_published_events',
-  auto: true
+  auto: true,
 })
 
 const eventList = computed(() => (events.data || []) as Event[])
+const normalizedSearch = computed(() => searchQuery.value.trim().toLowerCase())
+const filteredEvents = computed(() => {
+  if (!normalizedSearch.value) return eventList.value
+
+  return eventList.value.filter((event) => {
+    const searchableText = [
+      event.event_title,
+      plainDescription(event.description),
+      event.venue,
+    ].join(' ').toLowerCase()
+
+    return searchableText.includes(normalizedSearch.value)
+  })
+})
 const eventsError = computed(() => {
   const error = events.error
   return error instanceof Error ? error.message : 'Unable to load events.'
 })
 
-function formatDate(date?: string) {
-  if (!date) return 'Date not announced'
+function plainDescription(description?: string) {
+  return description?.replace(/<[^>]*>/g, '').trim() || ''
+}
 
-  return new Date(`${date}T00:00:00`).toLocaleDateString(
-    'en-IN',
-    {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    }
-  )
+function formatDate(date?: string) {
+  if (!date) return 'Date to be announced'
+
+  const parsedDate = new Date(`${date}T00:00:00`)
+  if (Number.isNaN(parsedDate.getTime())) return 'Date to be announced'
+
+  return parsedDate.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+function formatTime(time?: string) {
+  if (!time) return ''
+
+  const [hours, minutes] = time.split(':')
+  if (hours === undefined || minutes === undefined) return time
+
+  const parsedTime = new Date(2000, 0, 1, Number(hours), Number(minutes))
+  if (Number.isNaN(parsedTime.getTime())) return time
+
+  return parsedTime.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 }
 
 function openEvent(event: Event) {
   router.push(`/event/${encodeURIComponent(event.name)}`)
 }
+
+function scrollToEvents() {
+  document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' })
+}
 </script>
 
 <template>
-  <div class="page">
+  <div class="min-h-full bg-surface-gray-1">
+    <header class="relative overflow-hidden bg-surface-gray-9 text-white">
+      <div class="pointer-events-none absolute -right-24 -top-56 size-[34rem] rounded-full border border-outline-gray-7/40 shadow-[0_0_0_52px_rgba(255,255,255,0.025),0_0_0_104px_rgba(255,255,255,0.02)]"></div>
+      <div class="pointer-events-none absolute -bottom-48 left-1/3 size-96 rounded-full bg-surface-blue-7/20 blur-3xl"></div>
 
-    <!-- Hero header -->
-    <header class="hero">
-      <div class="header-decoration"></div>
-
-      <div class="hero-inner">
-        <div class="topline">
-          <div class="logo">
-            <span class="logo-icon">✦</span>
-            <span class="logo-text">EVENT MANAGEMENT</span>
+      <div class="relative mx-auto max-w-7xl px-4 pb-14 pt-5 sm:px-6 sm:pb-20 lg:px-8">
+        <nav class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <span class="grid size-10 place-items-center rounded-xl bg-surface-gray-7 text-white">
+              <Icon icon="lucide-calendar-days" class="size-5" />
+            </span>
+            <div>
+              <p class="text-xs font-medium uppercase tracking-[0.16em] text-ink-gray-4">
+                Event Management
+              </p>
+              <p class="text-sm font-semibold text-white">Attendee portal</p>
+            </div>
           </div>
 
-          <button
-            class="btn-glass"
-            :disabled="events.loading"
-            @click="events.reload()"
-          >
-            <span v-if="events.loading" class="spinner-small"></span>
-            <span v-else>↻</span>
-            &nbsp;Refresh Events
-          </button>
-        </div>
+          <div class="flex items-center gap-2">
+            <Button
+              label="My registrations"
+              icon-left="lucide-ticket-check"
+              variant="outline"
+              theme="gray"
+              @click="router.push('/my-registrations')"
+            />
+            <Button
+              label="Refresh"
+              icon-left="lucide-refresh-cw"
+              variant="ghost"
+              theme="gray"
+              :loading="events.loading"
+              @click="events.reload()"
+            />
+          </div>
+        </nav>
 
-        <div class="hero-text">
-          <span class="badge-gold">DISCOVER</span>
-          <h1>Upcoming Events</h1>
-          <p>Explore our published events and find something you'll love.</p>
+        <div class="mt-14 max-w-2xl sm:mt-20">
+          <Badge label="Discover something new" theme="blue" variant="subtle" />
+          <h1 class="mt-5 text-4xl font-semibold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">
+            Make room for your next great experience.
+          </h1>
+          <p class="mt-5 max-w-xl text-base leading-7 text-ink-gray-3 sm:text-lg">
+            Find inspiring gatherings, meet your people, and make the moments worth remembering.
+          </p>
+          <div class="mt-8 flex flex-wrap items-center gap-3">
+            <Button
+              label="Explore events"
+              icon-right="lucide-arrow-down"
+              size="lg"
+              @click="scrollToEvents"
+            />
+            <span class="flex items-center gap-2 text-sm text-ink-gray-3">
+              <Icon icon="lucide-sparkles" class="size-4 text-ink-amber-3" />
+              {{ eventList.length }} {{ eventList.length === 1 ? 'published event' : 'published events' }}
+            </span>
+          </div>
         </div>
       </div>
     </header>
 
-    <main class="container">
+    <main id="events" class="mx-auto max-w-7xl space-y-7 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <section class="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div>
+          <Badge label="The calendar" theme="blue" variant="subtle" />
+          <h2 class="mt-2 text-2xl font-semibold tracking-tight text-ink-gray-9 sm:text-3xl">
+            Find your next event
+          </h2>
+          <p class="mt-2 max-w-xl text-sm leading-6 text-ink-gray-6 sm:text-base">
+            Browse the latest experiences and find the one that feels right for you.
+          </p>
+        </div>
 
-      <!-- Loading -->
-      <div v-if="events.loading" class="message">
-        <div class="spinner"></div>
-        Loading events...
-      </div>
+        <div class="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
+          <TextInput
+            v-model="searchQuery"
+            label="Search events"
+            placeholder="Search by name, venue, or details"
+            type="search"
+            size="md"
+            variant="outline"
+            class="w-full sm:w-80"
+          >
+            <template #prefix>
+              <Icon icon="lucide-search" class="size-4" />
+            </template>
+          </TextInput>
+          <Button
+            label="Refresh"
+            icon-left="lucide-refresh-cw"
+            :loading="events.loading"
+            class="self-end sm:self-auto"
+            @click="events.reload()"
+          />
+        </div>
+      </section>
 
-      <!-- Error -->
-      <div v-else-if="events.error" class="error-box">
-        <p>{{ eventsError }}</p>
-        <button class="btn-outline" @click="events.reload()">Try Again</button>
-      </div>
+      <Alert
+        v-if="events.error"
+        title="We couldn't load events"
+        :description="eventsError"
+        theme="red"
+      >
+        <template #actions>
+          <Button
+            label="Try again"
+            icon-left="lucide-refresh-cw"
+            size="sm"
+            variant="outline"
+            @click="events.reload()"
+          />
+        </template>
+      </Alert>
 
-      <!-- No events -->
-      <div v-else-if="eventList.length === 0" class="message">
-        <div class="empty-icon">🎉</div>
-        <h3>No published events yet</h3>
-        <p>Please check back later for upcoming events.</p>
-      </div>
+      <template v-else-if="events.loading && eventList.length === 0">
+        <section class="grid gap-5 lg:grid-cols-2" aria-label="Loading events" aria-busy="true">
+          <div
+            v-for="card in 3"
+            :key="card"
+            class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base"
+          >
+            <div class="h-52 animate-pulse bg-surface-gray-2"></div>
+            <div class="space-y-4 p-5">
+              <div class="h-5 w-2/3 animate-pulse rounded bg-surface-gray-2"></div>
+              <div class="h-4 w-full animate-pulse rounded bg-surface-gray-2"></div>
+              <div class="h-4 w-1/2 animate-pulse rounded bg-surface-gray-2"></div>
+            </div>
+          </div>
+        </section>
+        <span class="sr-only">Loading published events</span>
+      </template>
 
-      <!-- Event cards -->
-      <div v-else class="grid">
-        <article
-          v-for="event in eventList"
-          :key="event.name"
-          class="event-card"
-          @click="openEvent(event)"
-        >
+      <template v-else-if="eventList.length === 0">
+        <section class="rounded-6 border border-outline-gray-1 bg-surface-base px-6 py-16 text-center sm:px-10">
+          <span class="mx-auto grid size-14 place-items-center rounded-2xl bg-surface-blue-2 text-ink-blue-7">
+            <Icon icon="lucide-calendar-heart" class="size-7" />
+          </span>
+          <h3 class="mt-5 text-lg font-semibold text-ink-gray-9">Nothing on the calendar just yet</h3>
+          <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-ink-gray-6">
+            There are no published events at the moment. Check back soon to see what's coming up.
+          </p>
+          <Button
+            label="Check again"
+            icon-left="lucide-refresh-cw"
+            class="mt-5"
+            :loading="events.loading"
+            @click="events.reload()"
+          />
+        </section>
+      </template>
 
-          <div class="cover">
-            <img
-              v-if="event.cover_image"
-              :src="event.cover_image"
-              :alt="event.event_title"
+      <template v-else-if="filteredEvents.length === 0">
+        <section class="rounded-6 border border-outline-gray-1 bg-surface-base px-6 py-16 text-center sm:px-10">
+          <span class="mx-auto grid size-14 place-items-center rounded-2xl bg-surface-gray-2 text-ink-gray-6">
+            <Icon icon="lucide-search-x" class="size-7" />
+          </span>
+          <h3 class="mt-5 text-lg font-semibold text-ink-gray-9">No events match that search</h3>
+          <p class="mt-2 text-sm text-ink-gray-6">
+            Try a different event name, venue, or keyword.
+          </p>
+          <Button
+            label="Clear search"
+            variant="outline"
+            class="mt-5"
+            @click="searchQuery = ''"
+          />
+        </section>
+      </template>
+
+      <template v-else>
+        <section aria-label="Published events" class="space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Discover</p>
+              <h2 class="mt-1 text-xl font-semibold text-ink-gray-9">
+                Published events
+              </h2>
+            </div>
+            <Badge
+              :label="`${filteredEvents.length} ${filteredEvents.length === 1 ? 'event' : 'events'} found`"
+              theme="gray"
             />
-            <div v-else class="cover-fallback">
-              <div class="fallback-ring"></div>
-              <span>✦</span>
-            </div>
-
-            <div class="cover-overlay"></div>
-            <span class="badge-live">● Published</span>
           </div>
 
-          <div class="card-body">
-            <h3>{{ event.event_title }}</h3>
+          <div class="event-grid">
+            <ChartCard
+              v-for="event in filteredEvents"
+              :key="event.name"
+              class="group flex h-full flex-col overflow-hidden rounded-6 !p-0 transition duration-200 hover:-translate-y-1 hover:shadow-lg"
+            >
+                <div class="relative h-48 overflow-hidden bg-gradient-to-br from-surface-blue-8 to-surface-gray-9">
+                  <img
+                    v-if="event.cover_image"
+                    :src="event.cover_image"
+                    :alt="event.event_title"
+                    class="size-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                  <div v-else class="grid size-full place-items-center text-white/70">
+                    <Icon icon="lucide-sparkles" class="size-10" />
+                  </div>
+                  <div class="absolute left-4 top-4">
+                    <Badge label="Published" theme="green" variant="subtle" />
+                  </div>
+                </div>
 
-            <p class="description">
-              {{ event.description?.replace(/<[^>]*>/g, '').trim() || 'No description available.' }}
-            </p>
+                <div class="flex flex-1 flex-col p-5">
+                  <h3 class="text-lg font-semibold leading-snug text-ink-gray-9">
+                    {{ event.event_title }}
+                  </h3>
+                  <p class="mt-2 line-clamp-2 min-h-12 text-sm leading-6 text-ink-gray-6">
+                    {{ plainDescription(event.description) || 'Explore the event details and plan your visit.' }}
+                  </p>
 
-            <div class="meta">
-              <div class="meta-row">
-                <span class="meta-icon">📅</span>
-                <span>{{ formatDate(event.start_date) }}</span>
-              </div>
+                  <div class="mt-4 space-y-2 border-t border-outline-gray-1 pt-4 text-sm text-ink-gray-6">
+                    <div class="flex items-center gap-2">
+                      <Icon icon="lucide-calendar-days" class="size-4 shrink-0 text-ink-gray-5" />
+                      <span>{{ formatDate(event.start_date) }}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <Icon icon="lucide-map-pin" class="size-4 shrink-0 text-ink-gray-5" />
+                      <span class="truncate">{{ event.venue || 'Venue to be announced' }}</span>
+                    </div>
+                  </div>
 
-              <div v-if="event.start_time" class="meta-row">
-                <span class="meta-icon">🕒</span>
-                <span>{{ event.start_time }}</span>
-              </div>
-
-              <div v-if="event.venue" class="meta-row">
-                <span class="meta-icon">📍</span>
-                <span>{{ event.venue }}</span>
-              </div>
-            </div>
-
-            <div class="card-footer">
-              <span>View Event Details</span>
-              <span class="arrow">→</span>
-            </div>
+                  <Button
+                    label="View event details"
+                    icon-right="lucide-arrow-right"
+                    variant="outline"
+                    class="mt-5 w-full justify-between"
+                    @click="openEvent(event)"
+                  />
+                </div>
+            </ChartCard>
           </div>
-
-        </article>
-      </div>
-
+        </section>
+      </template>
     </main>
 
-    
+    <footer class="border-t border-outline-gray-1 bg-surface-base px-4 py-5 text-center text-xs text-ink-gray-5">
+      Find your next experience with Event Management.
+    </footer>
   </div>
 </template>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  background: #f1f3f8;
-  font-family: Arial, sans-serif;
-  color: #202b43;
-}
-
-/* Hero */
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #ffffff;
-  padding-bottom: 70px;
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 2;
-  max-width: 1120px;
-  margin: auto;
-  padding: 22px 24px 0;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  right: -90px;
-  top: -130px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 36px rgba(255, 255, 255, 0.04),
-              0 0 0 76px rgba(255, 255, 255, 0.035);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.logo-icon {
-  color: #f6d58c;
-  font-size: 20px;
-}
-
-.logo-text {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 3px;
-  color: #ffffff;
-}
-
-.hero-text {
-  margin-top: 50px;
-}
-
-.badge-gold {
-  display: inline-block;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #182d58;
-  background: #f6d58c;
-}
-
-.hero-text h1 {
-  margin: 16px 0 10px;
-  font-size: 42px;
-  font-weight: 750;
-  color: #ffffff;
-}
-
-.hero-text p {
-  margin: 0;
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-/* Container */
-.container {
-  max-width: 1120px;
-  margin: -40px auto 0;
-  padding: 0 24px 50px;
-  position: relative;
-  z-index: 3;
-}
-
-.grid {
+.event-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 26px;
-}
-
-/* Event card */
-.event-card {
-  background: #ffffff;
-  border-radius: 18px;
-  overflow: hidden;
-  cursor: pointer;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.12);
-  display: flex;
-  flex-direction: column;
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.event-card:hover {
-  transform: translateY(-6px);
-  box-shadow: 0 22px 50px rgba(25, 40, 75, 0.2);
-}
-
-.cover {
-  position: relative;
-  height: 190px;
-  overflow: hidden;
-  background: #182d58;
-}
-
-.cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.4s;
-}
-
-.event-card:hover .cover img {
-  transform: scale(1.06);
-}
-
-.cover-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(24, 45, 88, 0.05) 40%, rgba(24, 45, 88, 0.5));
-  pointer-events: none;
-}
-
-.cover-fallback {
-  position: relative;
-  height: 100%;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 46px;
-  color: #f6d58c;
-  overflow: hidden;
-}
-
-.fallback-ring {
-  position: absolute;
-  width: 190px;
-  height: 190px;
-  right: -50px;
-  top: -70px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 22px rgba(255, 255, 255, 0.04);
-}
-
-.badge-live {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 2;
-  padding: 6px 12px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #18764a;
-  background: #e4f6eb;
-}
-
-.card-body {
-  padding: 22px 24px 20px;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.card-body h3 {
-  margin: 0 0 10px;
-  font-size: 20px;
-  font-weight: 750;
-  color: #1c315d;
-  line-height: 1.3;
-}
-
-.description {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-  color: #7b8495;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.meta {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px dashed #cbd2df;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1;
-}
-
-.meta-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #3c4963;
-}
-
-.meta-icon {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: #eef1f7;
-  font-size: 13px;
-  flex-shrink: 0;
-}
-
-.card-footer {
-  margin-top: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 14px;
-  font-weight: 700;
-  color: #354e85;
-}
-
-.arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #eef1f7;
-  transition: background 0.2s, color 0.2s, transform 0.2s;
-}
-
-.event-card:hover .arrow {
-  background: #354e85;
-  color: #ffffff;
-  transform: translateX(3px);
-}
-
-/* Buttons */
-.btn-glass {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-glass:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.btn-glass:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.btn-outline {
-  margin-top: 14px;
-  padding: 10px 18px;
-  border: 1px solid #354e85;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #354e85;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-outline:hover {
-  background: #f0f3fb;
-}
-
-/* States */
-.message {
-  background: #ffffff;
-  padding: 56px 30px;
-  border-radius: 18px;
-  text-align: center;
-  color: #6b7589;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.message h3 {
-  margin: 0;
-  font-size: 20px;
-  color: #1c315d;
-}
-
-.message p {
-  margin: 0;
-}
-
-.empty-icon {
-  font-size: 46px;
-}
-
-.error-box {
-  padding: 24px;
-  color: #a33a2a;
-  background: #fdecea;
-  border: 1px solid #f6c9c3;
-  border-radius: 16px;
-}
-
-.error-box p {
-  margin: 0;
-}
-
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 3px solid #dfe5f2;
-  border-top-color: #354e85;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner-small {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.footer {
-  padding: 22px;
-  text-align: center;
-  font-size: 12px;
-  color: #8b94a5;
-}
-
-@media (max-width: 960px) {
-  .grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 620px) {
-  .hero-inner {
-    padding: 18px 16px 0;
-  }
-
-  .logo-text {
-    font-size: 11px;
-    letter-spacing: 2px;
-  }
-
-  .hero-text {
-    margin-top: 36px;
-  }
-
-  .hero-text h1 {
-    font-size: 30px;
-  }
-
-  .container {
-    padding: 0 12px 40px;
-  }
-
-  .grid {
-    grid-template-columns: 1fr;
-  }
-
-  .btn-glass {
-    padding: 9px 12px;
-    font-size: 13px;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 1rem;
 }
 </style>

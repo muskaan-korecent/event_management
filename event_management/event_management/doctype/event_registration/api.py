@@ -1,14 +1,57 @@
 import base64
+import secrets
 
 import frappe
 
+from event_management.event_management.doctype.event_attendee.api import (
+	_get_or_create_current_user_attendee,
+)
 from event_management.event_management.doctype.event_registration.event_registration import (
 	verify_signed_qr_token,
 )
 
 
-@frappe.whitelist(allow_guest=True)
-def register_for_event(attendee, event, ticket_type, addons=None):
+@frappe.whitelist()
+def register_for_event(attendee=None, event=None, ticket_type=None, addons=None, attendee_details=None):
+	booking_attendee = _get_or_create_current_user_attendee()
+
+	if attendee_details:
+		if isinstance(attendee_details, str):
+			attendee_details = frappe.parse_json(attendee_details)
+		if not isinstance(attendee_details, dict):
+			frappe.throw("Invalid attendee details.")
+
+		attendee_name = (attendee_details.get("attendee_name") or "").strip()
+		attendee_email = (attendee_details.get("attendee_email") or "").strip()
+		attendee_phone = (attendee_details.get("attendee_phone") or "").strip()
+
+		if not attendee_name:
+			frappe.throw("Please enter the attendee name.")
+		if not attendee_email:
+			frappe.throw("Please enter the attendee email address.")
+
+		existing = frappe.get_all(
+			"Event Attendee",
+			fields=["name", "attendee_email"],
+			limit_page_length=100,
+		)
+		for record in existing:
+			if (record.attendee_email or "").strip().casefold() == attendee_email.casefold():
+				attendee = record.name
+				break
+
+		if not attendee:
+			attendee_doc = frappe.get_doc(
+				{
+					"doctype": "Event Attendee",
+					"attendee_name": attendee_name,
+					"attendee_email": attendee_email,
+					"attendee_phone": attendee_phone,
+				}
+			)
+			attendee_doc.insert(ignore_permissions=True)
+			attendee = attendee_doc.name
+
 	if not attendee or not event or not ticket_type:
 		frappe.throw("Choose an event and ticket before registering.")
 
@@ -27,6 +70,8 @@ def register_for_event(attendee, event, ticket_type, addons=None):
 	registration = frappe.get_doc(
 		{
 			"doctype": "Event Registration",
+			"booking_person": booking_attendee.name,
+			"booking_email": booking_attendee.attendee_email,
 			"attendee": attendee,
 			"event": event,
 			"ticket_type": ticket_type,
@@ -41,24 +86,312 @@ def register_for_event(attendee, event, ticket_type, addons=None):
 	if not registration.qr_code:
 		registration.generate_qr_image()
 
+	return {"name": registration.name}
+
+
+def _ensure_registration_qr(registration):
+	registration.generate_qr_token()
+	if not registration.qr_code_token:
+		frappe.throw("Could not create a QR code for this registration.")
+	registration.db_set(
+		"qr_code_token",
+		registration.qr_code_token,
+		update_modified=False,
+	)
+	registration.generate_qr_image()
+
+
+def _get_or_create_booking_attendee(details):
+	name = (details.get("attendee_name") or "").strip()
+	email = (details.get("attendee_email") or "").strip()
+	phone = (details.get("attendee_phone") or "").strip()
+	if not name:
+		frappe.throw("Please enter a name for every attendee.")
+	if not email:
+		frappe.throw("Please enter an email address for every attendee.")
+
+	existing = frappe.db.sql(
+		"""
+		SELECT name FROM `tabEvent Attendee`
+		WHERE LOWER(TRIM(attendee_email)) = LOWER(TRIM(%s))
+		ORDER BY creation ASC
+		LIMIT 1
+		""",
+		email,
+		as_dict=True,
+	)
+	if existing:
+		return existing[0].name
+
+	attendee = frappe.get_doc(
+		{
+			"doctype": "Event Attendee",
+			"attendee_name": name,
+			"attendee_email": email,
+			"attendee_phone": phone,
+		}
+	)
+	attendee.insert(ignore_permissions=True)
+	return attendee.name
+
+
+@frappe.whitelist()
+def create_ticket_group(event=None, ticket_type=None, attendees=None):
+	current_attendee = _get_or_create_current_user_attendee()
+	booking_person = current_attendee.name
+
+	if not event or not ticket_type:
+		frappe.throw("Choose an event and ticket type before booking.")
+
+	if isinstance(attendees, str):
+		attendees = frappe.parse_json(attendees)
+	if not isinstance(attendees, list) or not attendees:
+		frappe.throw("Add at least one attendee to the booking.")
+	if len(attendees) > 20:
+		frappe.throw("A booking cannot contain more than 20 tickets.")
+	if any(not isinstance(row, dict) for row in attendees):
+		frappe.throw("Invalid attendee details.")
+	if any(not isinstance(row.get("addons", []), list) for row in attendees):
+		frappe.throw("Invalid add-on selection.")
+
+	event_doc = frappe.db.get_value(
+		"Managed event",
+		event,
+		["event_status", "registration_deadline"],
+		as_dict=True,
+	)
+	if not event_doc or event_doc.event_status != "Published":
+		frappe.throw("You can only book tickets for published events.")
+	if (
+		event_doc.registration_deadline
+		and frappe.utils.now_datetime() > event_doc.registration_deadline
+	):
+		frappe.throw("The registration deadline has passed.")
+
+	ticket = frappe.db.get_value(
+		"Event Ticket Type",
+		ticket_type,
+		["event", "ticket_capacity", "ticket_price"],
+		as_dict=True,
+	)
+	if not ticket or ticket.event != event:
+		frappe.throw("This ticket does not belong to this event.")
+
+	# Lock the ticket record so concurrent group bookings cannot oversell it.
+	frappe.db.sql(
+		"SELECT name FROM `tabEvent Ticket Type` WHERE name = %s FOR UPDATE",
+		ticket_type,
+	)
+	registered_count = frappe.db.count(
+		"Event Registration",
+		filters={
+			"ticket_type": ticket_type,
+			"registration_status": ["!=", "Cancelled"],
+		},
+	)
+	if registered_count + len(attendees) > (ticket.ticket_capacity or 0):
+		frappe.throw("Sorry, not enough tickets are available for this booking.")
+
+	addon_names = set()
+	for row in attendees:
+		for addon in row.get("addons", []):
+			if not isinstance(addon, dict) or not addon.get("addon"):
+				frappe.throw("Invalid add-on selection.")
+			addon_names.add(addon["addon"])
+
+	addon_details = {}
+	for addon_name in sorted(addon_names):
+		frappe.db.sql(
+			"SELECT name FROM `tabEvent Add-on` WHERE name = %s FOR UPDATE",
+			addon_name,
+		)
+		addon = frappe.db.get_value(
+			"Event Add-on",
+			addon_name,
+			["event", "addon_price"],
+			as_dict=True,
+		)
+		if not addon or addon.event != event:
+			frappe.throw("This add-on does not belong to this event.")
+		addon_details[addon_name] = addon
+
+	booking_reference = secrets.token_urlsafe(24)
+	booking_person_email = frappe.db.get_value(
+		"Event Attendee", booking_person, "attendee_email"
+	)
+	total_amount = 0
+
+	for row in attendees:
+		attendee_name = _get_or_create_booking_attendee(row)
+		registration = frappe.get_doc(
+			{
+				"doctype": "Event Registration",
+				"booking_reference": booking_reference,
+				"booking_person": booking_person,
+				"booking_email": booking_person_email,
+				"attendee": attendee_name,
+				"event": event,
+				"ticket_type": ticket_type,
+				"registration_status": "Confirmed",
+				"payment_status": "Pending",
+				"addons": row.get("addons", []),
+			}
+		)
+		registration.insert(ignore_permissions=True)
+		registration.submit()
+		total_amount += registration.total_amount or 0
+
 	return {
-		"name": registration.name,
-		"access_token": registration.qr_code_token,
+		"booking_reference": booking_reference,
+		"total_tickets": len(attendees),
+		"total_amount": total_amount,
 	}
 
 
-@frappe.whitelist(allow_guest=True)
-def get_ticket_details(registration_name, access_token):
-	if not registration_name or not access_token:
-		frappe.throw("Ticket access details are missing.")
+@frappe.whitelist()
+def get_ticket_group_details(booking_reference):
+	current_attendee = _get_or_create_current_user_attendee()
+	if not booking_reference:
+		frappe.throw("Booking reference is missing.")
+
+	registrations = frappe.get_all(
+		"Event Registration",
+		filters={"booking_reference": booking_reference},
+		fields=[
+			"name",
+			"attendee",
+			"booking_person",
+			"booking_email",
+			"event",
+			"ticket_type",
+			"registration_status",
+			"payment_status",
+			"ticket_price",
+			"total_amount",
+			"qr_code",
+			"qr_code_token",
+		],
+		order_by="creation asc",
+	)
+	if not registrations:
+		frappe.throw("This booking was not found.")
+	if not any(
+		(row.booking_person == current_attendee.name)
+		or (
+			row.booking_email
+			and row.booking_email.strip().casefold()
+			== current_attendee.attendee_email.strip().casefold()
+		)
+		for row in registrations
+	):
+		frappe.throw("You are not authorized to view this booking.")
+
+	for row in registrations:
+		if row.registration_status == "Pending":
+			registration_doc = frappe.get_doc("Event Registration", row.name)
+			registration_doc.registration_status = "Confirmed"
+			registration_doc.save(ignore_permissions=True)
+			row.registration_status = registration_doc.registration_status
+			row.payment_status = registration_doc.payment_status
+			row.qr_code = registration_doc.qr_code
+			row.qr_code_token = registration_doc.qr_code_token
+
+	for row in registrations:
+		if not row.qr_code_token or not row.qr_code:
+			registration_doc = frappe.get_doc(
+				"Event Registration", row.name
+			)
+			_ensure_registration_qr(registration_doc)
+			row.qr_code_token = registration_doc.qr_code_token
+			row.qr_code = registration_doc.qr_code
+
+	tickets = []
+	for registration in registrations:
+		attendee = frappe.db.get_value(
+			"Event Attendee",
+			registration.attendee,
+			["attendee_name", "attendee_email"],
+			as_dict=True,
+		)
+		tickets.append(
+			{
+				"name": registration.name,
+				"attendee_name": attendee.attendee_name if attendee else "",
+				"ticket_type": frappe.db.get_value(
+					"Event Ticket Type", registration.ticket_type, "ticket_name"
+				),
+				"registration_status": registration.registration_status,
+				"payment_status": registration.payment_status,
+				"ticket_price": registration.ticket_price,
+				"total_amount": registration.total_amount,
+				"has_qr_code": bool(registration.qr_code_token),
+			}
+		)
+
+	return {
+		"booking_reference": booking_reference,
+		"event": frappe.db.get_value(
+			"Managed event", registrations[0].event, "event_title"
+		),
+		"ticket_type": frappe.db.get_value(
+			"Event Ticket Type", registrations[0].ticket_type, "ticket_name"
+		),
+		"total_tickets": len(registrations),
+		"total_amount": sum(row.total_amount or 0 for row in registrations),
+		"payment_status": (
+			"Paid"
+			if all(row.payment_status == "Paid" for row in registrations)
+			else "Pending"
+		),
+		"tickets": tickets,
+	}
+
+
+@frappe.whitelist()
+def mark_ticket_group_paid(booking_reference):
+	roles = frappe.get_roles()
+	if not {"System Manager", "Event Organizer"}.intersection(roles):
+		frappe.throw("Only event organizers can confirm group payment.")
+
+	registrations = frappe.get_all(
+		"Event Registration",
+		filters={"booking_reference": booking_reference},
+		fields=["name", "event", "registration_status"],
+	)
+	if not registrations:
+		frappe.throw("This booking was not found.")
+	if any(
+		row.registration_status not in ["Pending", "Confirmed", "Checked In"]
+		for row in registrations
+	):
+		frappe.throw("Cancelled tickets cannot be marked as paid.")
+
+	if "System Manager" not in roles:
+		for row in registrations:
+			organizer = frappe.db.get_value(
+				"Managed event", row.event, "organizer"
+			)
+			if organizer != frappe.session.user:
+				frappe.throw("You are not authorized to update this booking.")
+
+	for row in registrations:
+		registration = frappe.get_doc("Event Registration", row.name)
+		registration.payment_status = "Paid"
+		if registration.registration_status == "Pending":
+			registration.registration_status = "Confirmed"
+		registration.save(ignore_permissions=True)
+		_ensure_registration_qr(registration)
+
+	return {"success": True, "message": "All tickets in the booking are confirmed."}
+
+
+@frappe.whitelist()
+def get_ticket_details(registration_name):
+	current_attendee = _get_or_create_current_user_attendee()
+	if not registration_name:
+		frappe.throw("Registration ID is missing.")
 
 	registration = frappe.get_doc("Event Registration", registration_name)
-
-	if (
-		registration.qr_code_token != access_token
-		or not verify_signed_qr_token(access_token)
-	):
-		frappe.throw("Invalid ticket access.")
 
 	attendee = frappe.db.get_value(
 		"Event Attendee",
@@ -66,6 +399,22 @@ def get_ticket_details(registration_name, access_token):
 		["attendee_name", "attendee_email", "attendee_phone"],
 		as_dict=True,
 	)
+	owns_booking = (
+		registration.booking_person == current_attendee.name
+		or (
+			registration.booking_email
+			and registration.booking_email.strip().casefold()
+			== current_attendee.attendee_email.strip().casefold()
+		)
+	)
+	owns_attendee_ticket = (
+		attendee
+		and attendee.attendee_email
+		and attendee.attendee_email.strip().casefold()
+		== current_attendee.attendee_email.strip().casefold()
+	)
+	if not owns_booking and not owns_attendee_ticket:
+		frappe.throw("You are not authorized to view this ticket.")
 	event_title = frappe.db.get_value(
 		"Managed event",
 		registration.event,

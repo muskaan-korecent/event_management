@@ -1,20 +1,15 @@
-
 <script setup lang="ts">
 import { computed } from 'vue'
-import { createResource } from 'frappe-ui'
+import { Alert, Badge, Button, Icon, createResource } from 'frappe-ui'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
 const registrationName = String(route.params.name)
-const accessToken = sessionStorage.getItem(
-  `event_ticket_access_${registrationName}`
-) || ''
 
 const registration = createResource({
   url: 'event_management.event_management.doctype.event_registration.api.get_ticket_details',
   params: {
-    registration_name: registrationName,
-    access_token: accessToken
+    registration_name: registrationName
   },
   auto: true
 })
@@ -35,15 +30,36 @@ interface TicketDetails {
 
 const data = computed(() => registration.data as TicketDetails | null)
 
-const isReady = computed(() => {
-  return Boolean(
-    data.value
-      && ['Confirmed', 'Checked In'].includes(data.value.registration_status)
-      && data.value.qr_code_data
-  )
+const hasQrCode = computed(() => Boolean(data.value?.qr_code_data))
+const isConfirmed = computed(() =>
+  Boolean(data.value && ['Confirmed', 'Checked In'].includes(data.value.registration_status))
+)
+const isCancelled = computed(() => data.value?.registration_status === 'Cancelled')
+const qrImage = computed(() => data.value?.qr_code_data || '')
+
+const statusTheme = computed(() => {
+  if (isConfirmed.value) return 'green'
+  if (isCancelled.value) return 'red'
+  return 'amber'
 })
 
-const qrImage = computed(() => data.value?.qr_code_data || '')
+const details = computed(() => {
+  if (!data.value) return []
+  return [
+    { label: 'Attendee name', value: data.value.attendee_name, icon: 'lucide-user-round' },
+    { label: 'Email address', value: data.value.attendee_email, icon: 'lucide-mail' },
+    { label: 'Phone number', value: data.value.attendee_phone, icon: 'lucide-phone' },
+    { label: 'Ticket type', value: data.value.ticket_type, icon: 'lucide-ticket' },
+    { label: 'Ticket price', value: formatPrice(data.value.ticket_price), icon: 'lucide-tag' },
+    { label: 'Total amount', value: formatPrice(data.value.total_amount), icon: 'lucide-credit-card' },
+    { label: 'Registration ID', value: data.value.name, icon: 'lucide-hash' },
+    { label: 'Payment status', value: data.value.payment_status, icon: 'lucide-shield-check' }
+  ]
+})
+
+function formatPrice(price: number) {
+  return `₹${Number(price || 0).toFixed(2)}`
+}
 
 function downloadTicket() {
   window.print()
@@ -51,457 +67,186 @@ function downloadTicket() {
 </script>
 
 <template>
-  <main class="ticket-page">
-    <div class="ticket-wrapper">
-
-      <div v-if="registration.loading" class="message">
-        Loading your ticket...
+  <main class="min-h-screen bg-surface-gray-1 px-3 py-6 sm:px-4 sm:py-12">
+    <div class="mx-auto max-w-2xl">
+      <!-- Loading -->
+      <div
+        v-if="registration.loading"
+        class="rounded-6 border border-outline-gray-1 bg-surface-base p-10 text-center shadow-sm"
+        role="status"
+        aria-busy="true"
+      >
+        <span class="mx-auto grid size-12 place-items-center rounded-full bg-surface-blue-1 text-ink-blue-7">
+          <span class="size-6 animate-spin rounded-full border-2 border-outline-gray-2 border-t-ink-blue-6"></span>
+        </span>
+        <p class="mt-4 text-sm font-medium text-ink-gray-7">Loading your ticket...</p>
       </div>
 
-      <div v-else-if="registration.error" class="message">
-        Unable to load your ticket. Please try again.
-      </div>
+      <!-- Error -->
+      <Alert
+        v-else-if="registration.error"
+        title="Unable to load your ticket"
+        description="Please try again."
+        theme="red"
+      >
+        <template #actions>
+          <Button
+            label="Try again"
+            icon-left="lucide-refresh-cw"
+            size="sm"
+            variant="outline"
+            @click="registration.reload()"
+          />
+        </template>
+      </Alert>
 
-      <div v-else-if="data" class="ticket">
+      <!-- Ticket -->
+      <article
+        v-else-if="data"
+        class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-md"
+      >
+        <!-- Header -->
+        <header class="relative isolate overflow-hidden bg-gradient-to-br from-surface-gray-9 via-surface-gray-8 to-surface-gray-7 px-6 py-9 text-white sm:px-10 sm:py-11">
+          <div class="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full border border-white/10 shadow-[0_0_0_28px_rgba(255,255,255,0.03),0_0_0_58px_rgba(255,255,255,0.02)]"></div>
+          <div class="pointer-events-none absolute -bottom-28 left-1/3 size-60 rounded-full bg-white/5 blur-3xl"></div>
 
-        <header class="ticket-header">
-          <div class="header-content">
-            <div class="brand">EVENT MANAGEMENT</div>
-            <div class="header-icon">✦</div>
-            <h1>Your Event Pass</h1>
-            <p>Your experience starts here.</p>
+          <div class="relative">
+            <p class="text-xs font-semibold uppercase tracking-[0.25em] text-white/60">
+              Event Management
+            </p>
+            <span class="mt-6 grid size-12 place-items-center rounded-full bg-white/10 text-white ring-4 ring-white/10">
+              <Icon icon="lucide-ticket" class="size-6" />
+            </span>
+            <h1 class="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              Your Event Pass
+            </h1>
+            <p class="mt-2 text-sm text-white/70">Your experience starts here.</p>
           </div>
-          <div class="header-decoration"></div>
         </header>
 
-        <section class="ticket-body">
-
-          <div class="status-row">
-            <span class="section-label">ADMISSION TICKET</span>
-
-            <span v-if="isReady" class="status confirmed">
-              ● Confirmed
+        <!-- Body -->
+        <section class="px-6 py-8 sm:px-10">
+          <!-- Status row -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-xs font-semibold uppercase tracking-[0.15em] text-ink-gray-5">
+              Admission ticket
             </span>
-
-            <span v-else class="status pending">
-              ● Pending
-            </span>
+            <Badge :label="data.registration_status" :theme="statusTheme" variant="subtle" size="lg" />
           </div>
 
-          <div class="event-name">
-            <span class="muted-label">EVENT</span>
-            <h2>{{ data.event }}</h2>
+          <!-- Event -->
+          <div class="my-7 rounded-5 border border-outline-blue-1 bg-surface-blue-1 px-5 py-4">
+            <p class="text-xs font-semibold uppercase tracking-[0.15em] text-ink-blue-6">Event</p>
+            <h2 class="mt-1 text-2xl font-semibold text-ink-gray-9">{{ data.event }}</h2>
           </div>
 
-          <div class="details-grid">
-
-            <div class="detail">
-              <span class="muted-label">ATTENDEE NAME</span>
-              <strong>{{ data.attendee_name }}</strong>
+          <!-- Details -->
+          <dl class="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+            <div v-for="item in details" :key="item.label" class="flex min-w-0 items-start gap-3">
+              <span class="grid size-9 shrink-0 place-items-center rounded-5 bg-surface-gray-2 text-ink-gray-6">
+                <Icon :icon="item.icon" class="size-4" />
+              </span>
+              <div class="min-w-0">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-gray-5">
+                  {{ item.label }}
+                </dt>
+                <dd class="mt-0.5 break-words text-sm font-semibold text-ink-gray-9">
+                  {{ item.value }}
+                </dd>
+              </div>
             </div>
+          </dl>
 
-            <div class="detail">
-              <span class="muted-label">EMAIL ADDRESS</span>
-              <strong>{{ data.attendee_email }}</strong>
-            </div>
+          <div class="my-8 border-t-2 border-dashed border-outline-gray-2"></div>
 
-            <div class="detail">
-              <span class="muted-label">PHONE NUMBER</span>
-              <strong>{{ data.attendee_phone }}</strong>
-            </div>
+          <!-- QR -->
+          <section class="text-center">
+            <template v-if="hasQrCode">
+              <h3 class="text-xl font-semibold text-ink-gray-9">Your Entry QR Code</h3>
 
-            <div class="detail">
-              <span class="muted-label">TICKET TYPE</span>
-              <strong>{{ data.ticket_type }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="muted-label">TICKET PRICE</span>
-              <strong>₹{{ data.ticket_price }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="muted-label">REGISTRATION ID</span>
-              <strong>{{ data.name }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="muted-label">TOTAL AMOUNT</span>
-              <strong>₹{{ data.total_amount }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="muted-label">PAYMENT STATUS</span>
-              <strong>{{ data.payment_status }}</strong>
-            </div>
-
-          </div>
-
-          <div class="divider"></div>
-
-          <section class="qr-section">
-            <template v-if="isReady">
-              <h3>Your Entry QR Code</h3>
-              <p>Present this QR code at the event entrance.</p>
-
-              <div v-if="qrImage" class="qr-frame">
-                <img :src="qrImage" alt="Event entry QR code" />
+              <p v-if="isConfirmed" class="mt-2 text-sm text-ink-gray-6">
+                Present this QR code at the event entrance.
+              </p>
+              <div v-else-if="isCancelled" class="mt-3 text-left">
+                <Alert
+                  title="Registration cancelled"
+                  description="Its QR code will not be accepted for entry."
+                  theme="red"
+                />
+              </div>
+              <div v-else class="mt-3 text-left">
+                <Alert
+                  title="Entry subject to approval"
+                  description="This QR code is displayed regardless of status. Entry is subject to registration approval."
+                  theme="amber"
+                />
               </div>
 
-              <p v-else class="warning">
-                Your QR code is not available. Please contact the organizer.
-              </p>
+              <div
+                v-if="qrImage"
+                class="mx-auto mt-5 inline-flex rounded-6 border border-outline-gray-2 bg-white p-4 shadow-sm"
+              >
+                <img :src="qrImage" alt="Event entry QR code" class="size-52 object-contain" />
+              </div>
 
-              <span class="qr-caption">
-                KEEP THIS TICKET SAFE
-              </span>
+              <div v-else class="mt-3 text-left">
+                <Alert
+                  title="QR code not available"
+                  description="Please contact the organizer."
+                  theme="amber"
+                />
+              </div>
+
+              <p class="mt-4 flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-ink-gray-5">
+                <Icon icon="lucide-shield-check" class="size-4 text-ink-green-6" />
+                Keep this ticket safe
+              </p>
             </template>
 
             <template v-else>
-              <div class="pending-icon">◷</div>
-              <h3>Ticket Awaiting Approval</h3>
-              <p>
-                Your registration has been received. If your QR code is not
-                available yet, refresh this page or contact the event organizer.
+              <span class="mx-auto grid size-14 place-items-center rounded-full bg-surface-amber-2 text-ink-amber-7">
+                <Icon icon="lucide-clock-3" class="size-7" />
+              </span>
+              <h3 class="mt-4 text-xl font-semibold text-ink-gray-9">QR Code Unavailable</h3>
+              <p class="mt-2 text-sm text-ink-gray-6">
+                The QR image could not be loaded. Refresh this page or contact the event organizer.
               </p>
-
-              <button
-                class="refresh-button"
+              <Button
+                class="mt-5"
+                label="Refresh ticket status"
+                icon-left="lucide-refresh-cw"
+                variant="outline"
+                :loading="registration.loading"
                 @click="registration.reload()"
-              >
-                Refresh Ticket Status
-              </button>
+              />
             </template>
           </section>
 
-          <div class="ticket-footer">
-            <span>REGISTRATION ID</span>
-            <strong>{{ data.name }}</strong>
-            <p>Thank you for registering. We look forward to seeing you!</p>
+          <!-- Footer -->
+          <div class="mt-8 border-t-2 border-dashed border-outline-gray-2 pt-6 text-center">
+            <p class="text-xs font-semibold uppercase tracking-wide text-ink-gray-5">Registration ID</p>
+            <p class="mt-1 break-all font-mono text-sm font-semibold text-ink-gray-9">{{ data.name }}</p>
+            <p class="mt-4 text-xs text-ink-gray-5">
+              Thank you for registering. We look forward to seeing you!
+            </p>
           </div>
 
-          <button
-            v-if="isReady && qrImage"
-            class="download-button"
+          <Button
+            v-if="qrImage"
+            class="mt-6 w-full print:hidden"
+            label="Download / Print Ticket"
+            icon-left="lucide-download"
+            variant="solid"
+            theme="gray"
+            size="lg"
             @click="downloadTicket"
-          >
-            ↓ &nbsp; Download / Print Ticket
-          </button>
-
+          />
         </section>
-      </div>
+      </article>
 
-      <p class="page-note">
+      <p class="mt-5 text-center text-xs text-ink-gray-5 print:hidden">
         Please keep your ticket ready when arriving at the event.
       </p>
-
     </div>
   </main>
 </template>
-
-<style scoped>
-.ticket-page {
-  min-height: 100vh;
-  background: #f1f3f8;
-  padding: 55px 18px;
-  font-family: Arial, sans-serif;
-  color: #202b43;
-}
-
-.ticket-wrapper {
-  max-width: 680px;
-  margin: auto;
-}
-
-.ticket {
-  background: #ffffff;
-  border-radius: 18px;
-  overflow: hidden;
-  box-shadow: 0 15px 45px rgba(25, 40, 75, 0.12);
-}
-
-.ticket-header {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: white;
-  padding: 38px 42px 45px;
-}
-
-.header-content {
-  position: relative;
-  z-index: 2;
-}
-
-.brand {
-  font-size: 11px;
-  letter-spacing: 3px;
-  font-weight: 700;
-  color: #c5d4f5;
-}
-
-.header-icon {
-  margin-top: 27px;
-  font-size: 30px;
-  color: #f6d58c;
-}
-
-.ticket-header h1 {
-  margin: 12px 0 7px;
-  font-size: 34px;
-  font-weight: 750;
-  color: white;
-}
-
-.ticket-header p {
-  margin: 0;
-  color: #d7e0f5;
-  font-size: 14px;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 240px;
-  height: 240px;
-  right: -75px;
-  top: -95px;
-  border: 1px solid rgba(255,255,255,0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 28px rgba(255,255,255,0.04),
-              0 0 0 58px rgba(255,255,255,0.035);
-}
-
-.ticket-body {
-  padding: 35px 42px;
-}
-
-.status-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.section-label,
-.muted-label {
-  color: #8791a5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-.status {
-  padding: 8px 13px;
-  border-radius: 30px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.confirmed {
-  color: #18764a;
-  background: #e4f6eb;
-}
-
-.pending {
-  color: #986817;
-  background: #fff2d8;
-}
-
-.event-name {
-  margin: 30px 0;
-}
-
-.event-name h2 {
-  font-size: 27px;
-  color: #1c315d;
-  margin: 8px 0 0;
-  font-weight: 750;
-}
-
-.details-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 26px 20px;
-}
-
-.detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.detail strong {
-  color: #26344f;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.divider {
-  border-top: 1px dashed #cbd2df;
-  margin: 34px 0;
-}
-
-.qr-section {
-  text-align: center;
-  padding: 5px 0 15px;
-}
-
-.qr-section h3 {
-  color: #1c315d;
-  font-size: 21px;
-  font-weight: 750;
-  margin: 0 0 9px;
-}
-
-.qr-section > p {
-  color: #7b8495;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.qr-frame {
-  display: inline-flex;
-  padding: 15px;
-  border: 1px solid #e3e7ef;
-  border-radius: 15px;
-  margin: 20px 0 10px;
-  background: white;
-}
-
-.qr-frame img {
-  width: 205px;
-  height: 205px;
-  object-fit: contain;
-}
-
-.qr-caption {
-  display: block;
-  color: #8993a6;
-  font-size: 10px;
-  letter-spacing: 2px;
-  font-weight: 700;
-  margin-top: 12px;
-}
-
-.pending-icon {
-  font-size: 43px;
-  color: #c28b36;
-  margin-bottom: 15px;
-}
-
-.warning {
-  color: #a35b27 !important;
-}
-
-.refresh-button {
-  margin-top: 14px;
-  border: 1px solid #354e85;
-  color: #354e85;
-  background: white;
-  padding: 11px 20px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.ticket-footer {
-  border-top: 1px dashed #cbd2df;
-  margin-top: 25px;
-  padding-top: 23px;
-  text-align: center;
-}
-
-.ticket-footer span {
-  display: block;
-  color: #8993a6;
-  font-size: 10px;
-  letter-spacing: 1.5px;
-}
-
-.ticket-footer strong {
-  display: block;
-  margin-top: 7px;
-  color: #26344f;
-  font-size: 13px;
-}
-
-.ticket-footer p {
-  color: #8993a6;
-  font-size: 12px;
-  margin-top: 17px;
-}
-
-.download-button {
-  display: block;
-  width: 100%;
-  margin-top: 25px;
-  padding: 15px;
-  border: none;
-  border-radius: 9px;
-  color: white;
-  background: #263f70;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.download-button:hover {
-  background: #182d58;
-}
-
-.page-note {
-  text-align: center;
-  color: #8b94a5;
-  font-size: 12px;
-  margin-top: 20px;
-}
-
-.message {
-  background: white;
-  padding: 40px;
-  border-radius: 15px;
-  text-align: center;
-}
-
-@media (max-width: 550px) {
-  .ticket-page {
-    padding: 20px 10px;
-  }
-
-  .ticket-header {
-    padding: 30px 24px;
-  }
-
-  .ticket-header h1 {
-    font-size: 27px;
-  }
-
-  .ticket-body {
-    padding: 25px 22px;
-  }
-
-  .details-grid {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-}
-
-@media print {
-  .ticket-page {
-    background: white;
-    padding: 0;
-  }
-
-  .ticket {
-    box-shadow: none;
-    border: 1px solid #ddd;
-  }
-
-  .download-button,
-  .page-note {
-    display: none !important;
-  }
-}
-</style>

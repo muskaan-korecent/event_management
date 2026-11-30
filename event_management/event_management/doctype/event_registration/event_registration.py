@@ -16,7 +16,7 @@ from event_management.event_management.doctype.event_attendee.event_attendee imp
     add_attendee_details,
 )
 from event_management.event_management.doctype.event_attendee.api import (
-    verify_attendee_access_token,
+    _get_or_create_current_user_attendee,
 )
 
 
@@ -234,15 +234,8 @@ class EventRegistration(Document):
     # GENERATE SIGNED QR TOKEN
 
     def generate_qr_token(self):
-        if self.registration_status in ["Confirmed", "Checked In"]:
-            if not verify_signed_qr_token(self.qr_code_token):
-                self.qr_code_token = create_signed_qr_token()
-
-                # Regenerate QR image for the new token
-                self.qr_code = None
-
-        else:
-            self.qr_code_token = None
+        if not verify_signed_qr_token(self.qr_code_token):
+            self.qr_code_token = create_signed_qr_token()
             self.qr_code = None
 
     # GENERATE QR IMAGE
@@ -417,7 +410,7 @@ def search_attendees_for_checkin(search_text):
 @frappe.whitelist()
 def manual_checkin(registration_name):
 
-    if "Gate Staff" not in frappe.get_roles():
+    if "Gate Staff" not in frappe.get_roles(): 
         frappe.throw("Only Gate Staff can check in attendees.")
 
     if not registration_name:
@@ -449,121 +442,80 @@ def manual_checkin(registration_name):
 
 @frappe.whitelist()
 def get_my_registrations():
-
-    if frappe.session.user == "Guest":
-        frappe.throw("Please log in to view your registrations.")
-
-    user_email = frappe.db.get_value(
-        "User",
-        frappe.session.user,
-        "email"
-    )
-
-    if not user_email:
-        frappe.throw("Your account does not have an email address.")
-
-    normalized_user_email = user_email.strip().casefold()
-
-    attendee_records = frappe.get_all(
-        "Event Attendee",
-        filters={"attendee_email": user_email},
-        fields=["name"]
-    )
-    attendee_names = [attendee.name for attendee in attendee_records]
-
-    if not attendee_names:
-        return []
+    current_attendee = _get_or_create_current_user_attendee()
+    attendee_names = [
+        row.name
+        for row in frappe.db.sql(
+            """
+            SELECT name FROM `tabEvent Attendee`
+            WHERE LOWER(TRIM(attendee_email)) = LOWER(TRIM(%s))
+            """,
+            current_attendee.attendee_email,
+            as_dict=True,
+        )
+    ]
+    or_filters = [{"booking_email": current_attendee.attendee_email}]
+    if attendee_names:
+        or_filters.extend(
+            [
+                {"attendee": ["in", attendee_names]},
+                {"booking_person": ["in", attendee_names]},
+            ]
+        )
 
     registrations = frappe.get_all(
         "Event Registration",
-        filters={
-            "attendee": ["in", attendee_names]
-        },
+        or_filters=or_filters,
         fields=[
             "name",
             "event",
             "attendee",
+            "booking_reference",
             "ticket_type",
             "registration_status",
             "payment_status",
             "total_amount",
             "creation",
-            "qr_code",
             "qr_code_token",
         ],
-        order_by="creation desc"
+        order_by="creation desc",
     )
-
     registrations = add_attendee_details(registrations)
-    return [
-        registration
-        for registration in registrations
-        if (registration.attendee_email or "").strip().casefold()
-        == normalized_user_email
-    ]
+    for registration in registrations:
+        registration.has_qr_code = bool(registration.qr_code_token)
+        registration.pop("qr_code_token", None)
+    return registrations
 
 
-@frappe.whitelist(allow_guest=True)
-def cancel_my_registration(registration_name, attendee=None, access_token=None):
+@frappe.whitelist()
+def cancel_my_registration(registration_name):
+    current_attendee = _get_or_create_current_user_attendee()
     if not registration_name:
         frappe.throw("Registration ID is missing.")
-
-    if attendee and (
-        not access_token
-        or not verify_attendee_access_token(attendee, access_token)
-    ):
-        frappe.throw("You are not authorized to cancel this registration.")
-
-    if not attendee and not access_token and frappe.session.user == "Guest":
-        frappe.throw("Please log in to cancel your registration.")
 
     registration = frappe.get_doc(
         "Event Registration",
         registration_name
     )
-
-    if attendee:
-        if registration.attendee != attendee:
-            attendee_email = frappe.db.get_value(
-                "Event Attendee",
-                attendee,
-                "attendee_email",
-            )
-            registration_email = frappe.db.get_value(
-                "Event Attendee",
-                registration.attendee,
-                "attendee_email",
-            )
-            if (
-                not attendee_email
-                or (registration_email or "").strip().casefold()
-                != attendee_email.strip().casefold()
-            ):
-                frappe.throw("You are not authorized to cancel this registration.")
-    elif access_token:
-        if (
-            registration.qr_code_token != access_token
-            or not verify_signed_qr_token(access_token)
-        ):
-            frappe.throw("You are not authorized to cancel this registration.")
-    else:
-        user_email = frappe.db.get_value(
-            "User",
-            frappe.session.user,
-            "email"
+    attendee_email = frappe.db.get_value(
+        "Event Attendee",
+        registration.attendee,
+        "attendee_email",
+    )
+    current_email = current_attendee.attendee_email.strip().casefold()
+    owns_booking = (
+        registration.booking_person == current_attendee.name
+        or (
+            registration.booking_email
+            and registration.booking_email.strip().casefold() == current_email
         )
-        attendee_email = frappe.db.get_value(
-            "Event Attendee",
-            registration.attendee,
-            "attendee_email"
-        )
-
-        if (
-            not user_email
-            or (attendee_email or "").strip().casefold()
-            != user_email.strip().casefold()
-        ):
-            frappe.throw("You are not authorized to cancel this registration.")
+    )
+    owns_attendee_ticket = (
+        attendee_email
+        and attendee_email.strip().casefold() == current_email
+    )
+    if not owns_booking and not owns_attendee_ticket:
+        frappe.throw("You are not authorized to cancel this registration.")
 
     # Check current status
     if registration.registration_status == "Checked In":

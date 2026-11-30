@@ -1,5 +1,6 @@
 <script setup>
-import { createResource } from 'frappe-ui'
+import { Avatar, Badge, Button, Icon, createResource } from 'frappe-ui'
+import { ChartCard, NumberCard } from 'frappe-ui/charts'
 import { computed } from 'vue'
 
 const dashboard = createResource({
@@ -8,17 +9,54 @@ const dashboard = createResource({
 })
 
 const stats = computed(() => dashboard.data || {})
+const monthlyTrends = computed(() => stats.value.monthly_trends || [])
+const maxRegistrations = computed(() =>
+  Math.max(1, ...monthlyTrends.value.map(item => item.registrations || 0))
+)
+const maxRevenue = computed(() =>
+  Math.max(1, ...monthlyTrends.value.map(item => item.revenue || 0))
+)
 
-const monthlyTrends = computed(() => {
-  return stats.value.monthly_trends || []
-})
-
-const maxRegistrations = computed(() => {
-  return Math.max(
-    1,
-    ...monthlyTrends.value.map(item => item.registrations)
-  )
-})
+const metrics = computed(() => [
+  {
+    key: 'events',
+    title: 'Total events',
+    value: stats.value.total_events || 0,
+    iconClass: 'bg-surface-blue-2 text-ink-blue-7',
+  },
+  {
+    key: 'registrations',
+    title: 'Total registrations',
+    value: stats.value.total_registrations || 0,
+    iconClass: 'bg-surface-violet-2 text-ink-violet-7',
+    sparkline: {
+      data: monthlyTrends.value.map(item => item.registrations),
+      type: 'area',
+    },
+  },
+  {
+    key: 'confirmed',
+    title: 'Confirmed',
+    value: stats.value.confirmed_registrations || 0,
+    iconClass: 'bg-surface-green-2 text-ink-green-7',
+  },
+  {
+    key: 'checked-in',
+    title: 'Checked in',
+    value: stats.value.checked_in || 0,
+    iconClass: 'bg-surface-amber-2 text-ink-amber-7',
+  },
+  {
+    key: 'revenue',
+    title: 'Total revenue',
+    value: formatCurrency(stats.value.total_revenue),
+    iconClass: 'bg-surface-gray-2 text-ink-gray-7',
+    sparkline: {
+      data: monthlyTrends.value.map(item => item.revenue),
+      type: 'area',
+    },
+  },
+])
 
 function formatCurrency(amount) {
   return new Intl.NumberFormat('en-IN', {
@@ -33,750 +71,266 @@ function formatDate(date) {
   return new Date(date).toLocaleDateString('en-IN')
 }
 
-// Display-only helpers
-function statusClass(status) {
+function statusTheme(status) {
   const value = String(status || '').toLowerCase()
-  if (['confirmed', 'checked in', 'paid'].includes(value)) return 'badge-green'
-  if (['cancelled', 'failed', 'refunded'].includes(value)) return 'badge-red'
-  return 'badge-amber'
-}
-
-function initial(name) {
-  return String(name || '?').trim().charAt(0).toUpperCase() || '?'
+  if (['confirmed', 'checked in', 'paid'].includes(value)) return 'green'
+  if (['cancelled', 'failed', 'refunded'].includes(value)) return 'red'
+  return 'amber'
 }
 </script>
 
 <template>
-  <div class="page">
-
-    <!-- Hero -->
-    <header class="hero">
-      <div class="header-decoration"></div>
-
-      <div class="hero-inner">
-        <div class="topline">
-          <div class="logo">
-            <span class="logo-icon">✦</span>
-            <span class="logo-text">EVENT MANAGEMENT</span>
+  <div class="min-h-full bg-surface-gray-1">
+    <header class="border-b border-outline-gray-1 bg-surface-base">
+      <div class="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="grid size-10 place-items-center rounded-lg bg-surface-blue-2 text-ink-blue-7">
+              <Icon icon="lucide-calendar-days" class="size-5" />
+            </div>
+            <div>
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                Event Management
+              </p>
+              <p class="text-base font-semibold text-ink-gray-9">Organizer workspace</p>
+            </div>
           </div>
-
-          <button class="btn-glass" :disabled="dashboard.loading" @click="dashboard.reload()">
-            <span v-if="dashboard.loading" class="spinner-small"></span>
-            <span v-else>↻</span>
-            &nbsp;Refresh
-          </button>
+          <Button
+            label="Refresh"
+            icon-left="lucide-refresh-cw"
+            :loading="dashboard.loading"
+            @click="dashboard.reload()"
+          />
         </div>
 
-        <div class="hero-text">
-          <span class="badge-gold">ORGANIZER</span>
-          <h1>Organizer Dashboard</h1>
-          <p>Overview of your events and registrations</p>
+        <div class="mt-5">
+          <Badge label="Organizer" theme="blue" variant="subtle" />
+          <h1 class="mt-2 text-2xl font-semibold text-ink-gray-9 sm:text-3xl">
+            Organizer dashboard
+          </h1>
+          <p class="mt-1 text-sm text-ink-gray-6 sm:text-base">
+            An overview of your events and registrations.
+          </p>
         </div>
       </div>
     </header>
 
-    <main class="container">
+    <main class="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      <section aria-label="Event statistics" class="metric-grid">
+        <NumberCard
+          v-for="metric in metrics"
+          :key="metric.key"
+          :title="metric.title"
+          :value="metric.value"
+          :sparkline="metric.sparkline"
+          :loading="dashboard.loading"
+        >
+          <template #title-suffix>
+            <span class="grid size-7 place-items-center rounded-md" :class="metric.iconClass">
+              <Icon
+                v-if="metric.key === 'events'"
+                icon="lucide-calendar-days"
+                class="size-4"
+              />
+              <Icon
+                v-else-if="metric.key === 'registrations'"
+                icon="lucide-ticket"
+                class="size-4"
+              />
+              <Icon
+                v-else-if="metric.key === 'confirmed'"
+                icon="lucide-circle-check"
+                class="size-4"
+              />
+              <Icon
+                v-else-if="metric.key === 'checked-in'"
+                icon="lucide-door-open"
+                class="size-4"
+              />
+              <Icon v-else icon="lucide-indian-rupee" class="size-4" />
+            </span>
+          </template>
+        </NumberCard>
+      </section>
 
-      <div v-if="dashboard.loading" class="message">
-        <div class="spinner"></div>
-        Loading dashboard...
-      </div>
-
-      <div v-else-if="dashboard.error" class="error-box">
-        Unable to load dashboard. Please check your login and permissions.
+      <div
+        v-if="dashboard.error"
+        class="flex items-start gap-3 rounded-lg border border-outline-red-2 bg-surface-red-1 p-4 text-sm text-ink-red-7"
+        role="alert"
+      >
+        <Icon icon="lucide-circle-alert" class="mt-0.5 size-4 shrink-0" />
+        <p>Unable to load dashboard. Please check your login and permissions.</p>
       </div>
 
       <template v-else>
-
-        <!-- Stats -->
-        <div class="stats-grid">
-
-          <div class="stat-card">
-            <div class="stat-icon blue">📅</div>
-            <span class="label">TOTAL EVENTS</span>
-            <h2>{{ stats.total_events || 0 }}</h2>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-icon blue">🎟️</div>
-            <span class="label">TOTAL REGISTRATIONS</span>
-            <h2>{{ stats.total_registrations || 0 }}</h2>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-icon green">✔</div>
-            <span class="label">CONFIRMED</span>
-            <h2>{{ stats.confirmed_registrations || 0 }}</h2>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-icon amber">🚪</div>
-            <span class="label">CHECKED-IN</span>
-            <h2>{{ stats.checked_in || 0 }}</h2>
-          </div>
-
-          <div class="stat-card revenue">
-            <div class="header-decoration small"></div>
-            <div class="stat-icon gold">₹</div>
-            <span class="label">TOTAL REVENUE</span>
-            <h2>{{ formatCurrency(stats.total_revenue) }}</h2>
-          </div>
-
-        </div>
-
-        <!-- Charts -->
-        <div class="two-col">
-
-          <section class="card">
-            <div class="section-head">
-              <span class="label">TRENDS</span>
-              <h3>Monthly Registrations</h3>
+        <section aria-label="Event trends" class="chart-grid">
+          <ChartCard class="min-h-72">
+            <div class="mb-5">
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                Trends
+              </p>
+              <h2 class="mt-1 text-lg font-semibold text-ink-gray-9">
+                Monthly registrations
+              </h2>
             </div>
-
-            <div v-if="monthlyTrends.length" class="chart">
+            <div v-if="monthlyTrends.length" class="space-y-4">
               <div
                 v-for="item in monthlyTrends"
                 :key="item.month"
-                class="chart-row"
+                class="flex items-center gap-3"
               >
-                <span class="month">{{ item.month }}</span>
-
-                <div class="bar-background">
+                <span class="w-20 shrink-0 text-sm text-ink-gray-6">
+                  {{ item.month }}
+                </span>
+                <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-gray-2">
                   <div
-                    class="bar"
+                    class="h-full rounded-full bg-surface-blue-6 transition-[width]"
                     :style="{
-                      width: (item.registrations / maxRegistrations * 100) + '%'
+                      width: `${(item.registrations / maxRegistrations) * 100}%`,
                     }"
                   ></div>
                 </div>
-
-                <strong class="chart-value">{{ item.registrations }}</strong>
+                <strong class="w-10 text-right text-sm font-medium text-ink-gray-8">
+                  {{ item.registrations }}
+                </strong>
               </div>
             </div>
-
-            <p v-else class="empty">No registration data available yet.</p>
-          </section>
-
-          <section class="card">
-            <div class="section-head">
-              <span class="label">EARNINGS</span>
-              <h3>Monthly Revenue</h3>
+            <div v-else-if="dashboard.loading" class="space-y-4 pt-2">
+              <div v-for="row in 4" :key="row" class="h-4 animate-pulse rounded bg-surface-gray-2"></div>
             </div>
+            <p v-else class="text-sm text-ink-gray-5">
+              No registration data available yet.
+            </p>
+          </ChartCard>
 
-            <div v-if="monthlyTrends.length" class="revenue-list">
+          <ChartCard class="min-h-72">
+            <div class="mb-5">
+              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                Earnings
+              </p>
+              <h2 class="mt-1 text-lg font-semibold text-ink-gray-9">
+                Monthly revenue
+              </h2>
+            </div>
+            <div v-if="monthlyTrends.length" class="space-y-4">
               <div
                 v-for="item in monthlyTrends"
                 :key="item.month"
-                class="revenue-row"
+                class="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-3"
               >
-                <span class="month">{{ item.month }}</span>
-                <strong>{{ formatCurrency(item.revenue) }}</strong>
+                <span class="text-sm text-ink-gray-6">{{ item.month }}</span>
+                <div class="h-2.5 overflow-hidden rounded-full bg-surface-gray-2">
+                  <div
+                    class="h-full rounded-full bg-surface-green-6 transition-[width]"
+                    :style="{ width: `${(item.revenue / maxRevenue) * 100}%` }"
+                  ></div>
+                </div>
+                <strong class="min-w-20 text-right text-sm font-medium text-ink-gray-8">
+                  {{ formatCurrency(item.revenue) }}
+                </strong>
               </div>
             </div>
+            <div v-else-if="dashboard.loading" class="space-y-4 pt-2">
+              <div v-for="row in 4" :key="row" class="h-4 animate-pulse rounded bg-surface-gray-2"></div>
+            </div>
+            <p v-else class="text-sm text-ink-gray-5">
+              No revenue data available yet.
+            </p>
+          </ChartCard>
+        </section>
 
-            <p v-else class="empty">No revenue data available yet.</p>
-          </section>
-
-        </div>
-
-        <!-- Recent registrations -->
-        <section class="card">
-          <div class="section-head">
-            <span class="label">LATEST ACTIVITY</span>
-            <h3>Recent Registrations</h3>
+        <section class="overflow-hidden rounded-lg border border-outline-gray-1 bg-surface-base">
+          <div class="border-b border-outline-gray-1 px-5 py-4">
+            <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+              Latest activity
+            </p>
+            <h2 class="mt-1 text-lg font-semibold text-ink-gray-9">
+              Recent registrations
+            </h2>
           </div>
 
-          <div v-if="stats.recent_registrations?.length" class="table-wrapper">
-            <table>
-              <thead>
+          <div v-if="stats.recent_registrations?.length" class="overflow-x-auto">
+            <table class="w-full min-w-[760px] border-collapse text-left">
+              <thead class="bg-surface-gray-1">
                 <tr>
-                  <th>Attendee</th>
-                  <th>Event</th>
-                  <th>Registration</th>
-                  <th>Payment</th>
-                  <th>Date</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Attendee</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Event</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Registration</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Payment</th>
+                  <th class="px-5 py-3 text-xs font-medium text-ink-gray-5">Date</th>
                 </tr>
               </thead>
-
               <tbody>
                 <tr
                   v-for="registration in stats.recent_registrations"
                   :key="registration.name"
+                  class="border-t border-outline-gray-1"
                 >
-                  <td>
-                    <div class="person">
-                      <span class="avatar">{{ initial(registration.attendee_name) }}</span>
-                      <div class="person-info">
-                        <strong>{{ registration.attendee_name }}</strong>
-                        <small>{{ registration.attendee_email }}</small>
+                  <td class="px-5 py-3">
+                    <div class="flex items-center gap-3">
+                      <Avatar
+                        :label="registration.attendee_name || '?'"
+                        size="lg"
+                        theme="blue"
+                      />
+                      <div class="min-w-0">
+                        <p class="truncate text-sm font-medium text-ink-gray-8">
+                          {{ registration.attendee_name }}
+                        </p>
+                        <p class="truncate text-xs text-ink-gray-5">
+                          {{ registration.attendee_email }}
+                        </p>
                       </div>
                     </div>
                   </td>
-                  <td class="event-cell">{{ registration.event }}</td>
-                  <td>
-                    <span class="badge" :class="statusClass(registration.registration_status)">
-                      ● {{ registration.registration_status }}
-                    </span>
+                  <td class="px-5 py-3 text-sm text-ink-gray-7">
+                    {{ registration.event }}
                   </td>
-                  <td>
-                    <span class="badge" :class="statusClass(registration.payment_status)">
-                      {{ registration.payment_status || '—' }}
-                    </span>
+                  <td class="px-5 py-3">
+                    <Badge
+                      :label="registration.registration_status"
+                      :theme="statusTheme(registration.registration_status)"
+                    />
                   </td>
-                  <td class="date-cell">{{ formatDate(registration.creation) }}</td>
+                  <td class="px-5 py-3">
+                    <Badge
+                      :label="registration.payment_status || '—'"
+                      :theme="statusTheme(registration.payment_status)"
+                    />
+                  </td>
+                  <td class="whitespace-nowrap px-5 py-3 text-sm text-ink-gray-6">
+                    {{ formatDate(registration.creation) }}
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
-
-          <p v-else class="empty">No registrations found.</p>
+          <div v-else-if="!dashboard.loading" class="px-5 py-10 text-center">
+            <Icon icon="lucide-users-round" class="mx-auto size-8 text-ink-gray-4" />
+            <p class="mt-3 text-sm font-medium text-ink-gray-7">No registrations yet</p>
+            <p class="mt-1 text-sm text-ink-gray-5">
+              Attendee registrations will appear here.
+            </p>
+          </div>
+          <div v-else class="h-20 animate-pulse bg-surface-gray-1"></div>
         </section>
-
       </template>
     </main>
 
-    <footer class="footer">Built on Frappe</footer>
+    <footer class="py-4 text-center text-xs text-ink-gray-5">Built with Frappe UI</footer>
   </div>
 </template>
 
 <style scoped>
-.page {
-  min-height: 100vh;
-  background: #f1f3f8;
-  font-family: Arial, sans-serif;
-  color: #202b43;
-}
-
-/* Hero */
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #ffffff;
-  padding-bottom: 80px;
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 2;
-  max-width: 1160px;
-  margin: auto;
-  padding: 22px 24px 0;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  right: -90px;
-  top: -130px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 36px rgba(255, 255, 255, 0.04),
-              0 0 0 76px rgba(255, 255, 255, 0.035);
-}
-
-.header-decoration.small {
-  width: 150px;
-  height: 150px;
-  right: -50px;
-  top: -60px;
-  box-shadow: 0 0 0 18px rgba(255, 255, 255, 0.04);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.logo-icon {
-  color: #f6d58c;
-  font-size: 20px;
-}
-
-.logo-text {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 3px;
-}
-
-.hero-text {
-  margin-top: 44px;
-}
-
-.badge-gold {
-  display: inline-block;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #182d58;
-  background: #f6d58c;
-}
-
-.hero-text h1 {
-  margin: 16px 0 8px;
-  font-size: 38px;
-  font-weight: 750;
-  color: #ffffff;
-}
-
-.hero-text p {
-  margin: 0;
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-/* Layout */
-.container {
-  max-width: 1160px;
-  margin: -50px auto 0;
-  padding: 0 24px 40px;
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-}
-
-.label {
-  display: block;
-  color: #8791a5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-/* Stats */
-.stats-grid {
+.metric-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 1rem;
 }
 
-.stat-card {
-  position: relative;
-  overflow: hidden;
-  padding: 22px;
-  background: #ffffff;
-  border-radius: 16px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.stat-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 20px 45px rgba(25, 40, 75, 0.16);
-}
-
-.stat-icon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 16px;
-}
-
-.stat-icon.blue {
-  background: #e8edf9;
-}
-
-.stat-icon.green {
-  background: #e4f6eb;
-  color: #18764a;
-}
-
-.stat-icon.amber {
-  background: #fff2d8;
-}
-
-.stat-icon.gold {
-  background: #f6d58c;
-  color: #182d58;
-}
-
-.stat-card h2 {
-  margin: 8px 0 0;
-  font-size: 30px;
-  font-weight: 750;
-  color: #1c315d;
-}
-
-.stat-card.revenue {
-  background: linear-gradient(125deg, #182d58, #354e85);
-}
-
-.stat-card.revenue .label {
-  color: #c5d4f5;
-}
-
-.stat-card.revenue h2 {
-  color: #f6d58c;
-  font-size: 26px;
-}
-
-/* Cards */
-.card {
-  background: #ffffff;
-  border-radius: 18px;
-  padding: 28px 30px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-}
-
-.two-col {
+.chart-grid {
   display: grid;
-  grid-template-columns: 3fr 2fr;
-  gap: 26px;
-}
-
-.section-head {
-  margin-bottom: 22px;
-}
-
-.section-head h3 {
-  margin: 6px 0 0;
-  font-size: 22px;
-  font-weight: 750;
-  color: #1c315d;
-}
-
-/* Chart */
-.chart {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.chart-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.month {
-  width: 80px;
-  flex-shrink: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #5c667b;
-}
-
-.bar-background {
-  flex: 1;
-  height: 14px;
-  background: #eef1f7;
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.bar {
-  height: 100%;
-  min-width: 4px;
-  background: linear-gradient(90deg, #354e85, #6f8bd1);
-  border-radius: 10px;
-  transition: width 0.6s ease;
-}
-
-.chart-value {
-  min-width: 28px;
-  text-align: right;
-  font-size: 14px;
-  color: #1c315d;
-}
-
-.revenue-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.revenue-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 13px 0;
-  border-bottom: 1px dashed #cbd2df;
-}
-
-.revenue-row:last-child {
-  border-bottom: none;
-}
-
-.revenue-row strong {
-  font-size: 15px;
-  color: #18764a;
-}
-
-/* Table */
-.table-wrapper {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-th {
-  padding: 12px 14px;
-  text-align: left;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  color: #8791a5;
-  background: #f7f8fc;
-  white-space: nowrap;
-}
-
-th:first-child {
-  border-radius: 10px 0 0 10px;
-}
-
-th:last-child {
-  border-radius: 0 10px 10px 0;
-}
-
-td {
-  padding: 14px;
-  border-bottom: 1px solid #eef1f7;
-  vertical-align: middle;
-  color: #3c4963;
-}
-
-tbody tr {
-  transition: background 0.15s;
-}
-
-tbody tr:hover {
-  background: #f7f9fe;
-}
-
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.person {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.avatar {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: linear-gradient(125deg, #182d58, #354e85);
-  color: #f6d58c;
-  font-weight: 700;
-}
-
-.person-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.person-info strong {
-  color: #26344f;
-  white-space: nowrap;
-}
-
-.person-info small {
-  color: #8993a6;
-  font-size: 12px;
-}
-
-.event-cell {
-  font-weight: 600;
-  color: #1c315d;
-}
-
-.date-cell {
-  white-space: nowrap;
-  color: #7b8495;
-}
-
-/* Badges */
-.badge {
-  display: inline-block;
-  padding: 6px 12px;
-  border-radius: 30px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.badge-green {
-  color: #18764a;
-  background: #e4f6eb;
-}
-
-.badge-amber {
-  color: #986817;
-  background: #fff2d8;
-}
-
-.badge-red {
-  color: #a33a2a;
-  background: #fdecea;
-}
-
-/* Buttons */
-.btn-glass {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-glass:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.btn-glass:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-/* States */
-.message {
-  background: #ffffff;
-  padding: 56px 30px;
-  border-radius: 18px;
-  text-align: center;
-  color: #6b7589;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-}
-
-.error-box {
-  padding: 22px;
-  text-align: center;
-  color: #a33a2a;
-  background: #fdecea;
-  border: 1px solid #f6c9c3;
-  border-radius: 16px;
-}
-
-.empty {
-  margin: 0;
-  color: #8993a6;
-  font-size: 14px;
-}
-
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 3px solid #dfe5f2;
-  border-top-color: #354e85;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner-small {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.footer {
-  padding: 22px;
-  text-align: center;
-  font-size: 12px;
-  color: #8b94a5;
-}
-
-@media (max-width: 1050px) {
-  .stats-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (max-width: 860px) {
-  .two-col {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 600px) {
-  .hero-inner {
-    padding: 18px 16px 0;
-  }
-
-  .logo-text {
-    font-size: 11px;
-    letter-spacing: 2px;
-  }
-
-  .hero-text {
-    margin-top: 32px;
-  }
-
-  .hero-text h1 {
-    font-size: 28px;
-  }
-
-  .container {
-    padding: 0 12px 30px;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .stat-card {
-    padding: 16px;
-  }
-
-  .stat-card h2 {
-    font-size: 24px;
-  }
-
-  .card {
-    padding: 22px 18px;
-  }
-
-  .month {
-    width: 64px;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 1rem;
 }
 </style>
