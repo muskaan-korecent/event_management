@@ -8,18 +8,18 @@
  "engine": "InnoDB",
  "field_order": [
   "booking_reference",
-  "booking_person",
-  "booking_email",
   "event",
   "attendee",
   "ticket_type",
   "registration_status",
   "ticket_price",
   "total_amount",
+  "data_gbfy",
   "checkin_time",
   "qr_code",
   "column_break_nekp",
   "payment_status",
+  "razorpay_order_id",
   "addon_amount",
   "qr_code_token",
   "attendee_email",
@@ -33,20 +33,6 @@
    "fieldname": "booking_reference",
    "fieldtype": "Data",
    "label": "Booking Reference",
-   "read_only": 1
-  },
-  {
-   "fieldname": "booking_person",
-   "fieldtype": "Link",
-   "label": "Booking Person",
-   "options": "Event Attendee",
-   "read_only": 1
-  },
-  {
-   "fieldname": "booking_email",
-   "fieldtype": "Data",
-   "label": "Booking Email",
-   "options": "Email",
    "read_only": 1
   },
   {
@@ -88,6 +74,14 @@
    "label": "Payment Status",
    "options": "Pending\nPaid\nFailed\nRefunded",
    "reqd": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "razorpay_order_id",
+   "fieldtype": "Data",
+   "label": "Razorpay Order ID",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "ticket_price",
@@ -146,14 +140,6 @@
    "read_only": 1
   },
   {
-   "fetch_from": "attendee.attendee_email",
-   "fieldname": "attendee_email",
-   "fieldtype": "Data",
-   "label": "Attendee email",
-   "options": "Email",
-   "read_only": 1
-  },
-  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -162,13 +148,26 @@
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "data_gbfy",
+   "fieldtype": "Data"
+  },
+  {
+   "fetch_from": "attendee.attendee_email",
+   "fieldname": "attendee_email",
+   "fieldtype": "Data",
+   "label": "Attendee Email",
+   "options": "Email",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-26 10:45:35.525829",
+ "modified": "2026-12-02 14:40:50.384271",
  "modified_by": "Administrator",
  "module": "Event Management",
  "name": "Event Registration",

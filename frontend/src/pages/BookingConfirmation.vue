@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { Alert, Badge, Button, Icon, createResource } from 'frappe-ui'
-import { computed } from 'vue'
+import { Alert, Badge, Icon, Spinner, createResource } from 'frappe-ui'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-const route = useRoute()
-const router = useRouter()
-const bookingReference = String(route.params.reference)
+// ─── Types ───────────────────────────────────────────────────────────────────
 
 interface TicketGroupItem {
   name: string
@@ -28,279 +26,621 @@ interface TicketGroup {
   tickets: TicketGroupItem[]
 }
 
+interface RazorpayPaymentResponse {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+
+interface RazorpayOrder {
+  order_id: string
+  key_id: string
+  amount: number
+  currency: string
+  event: string
+  prefill: { name: string; email: string; contact: string }
+}
+
+interface RazorpayCheckoutOptions {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  prefill: RazorpayOrder['prefill']
+  theme: { color: string }
+  handler: (response: RazorpayPaymentResponse) => void
+  modal?: { ondismiss: () => void }
+}
+
+interface RazorpayCheckout {
+  open(): void
+  on(event: string, handler: (response: { error?: { description?: string } }) => void): void
+}
+
 interface ResourceError {
   messages?: string[]
 }
 
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckout
+    csrf_token?: string
+  }
+}
+
+// ─── API layer ───────────────────────────────────────────────────────────────
+
+const API_BASE = 'event_management.event_management.doctype.event_registration.api'
+
+async function callApi<T>(method: string, values: Record<string, string>): Promise<T> {
+  const csrfToken = window.csrf_token
+  if (!csrfToken) {
+    throw new Error('Your session token is missing. Refresh the page and try again.')
+  }
+
+  const response = await fetch(`/api/method/${API_BASE}.${method}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'X-Frappe-CSRF-Token': csrfToken,
+    },
+    body: new URLSearchParams(values),
+  })
+
+  const data = (await response.json()) as {
+    message?: T | string
+    exception?: string
+    _server_messages?: string
+  }
+
+  if (!response.ok || data.exception) {
+    throw new Error(extractErrorMessage(data))
+  }
+  return data.message as T
+}
+
+function extractErrorMessage(data: {
+  message?: unknown
+  _server_messages?: string
+}): string {
+  if (data._server_messages) {
+    try {
+      const messages = JSON.parse(data._server_messages) as string[]
+      return messages
+        .map((item) => {
+          try {
+            return (JSON.parse(item) as { message?: string }).message || item
+          } catch {
+            return item
+          }
+        })
+        .join('\n')
+    } catch {
+      /* fall through */
+    }
+  }
+  return typeof data.message === 'string'
+    ? data.message
+    : 'The payment request could not be completed.'
+}
+
+// ─── Razorpay loader ─────────────────────────────────────────────────────────
+
+const RAZORPAY_SRC = 'https://checkout.razorpay.com/v1/checkout.js'
+
+function loadRazorpayCheckout(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = RAZORPAY_SRC
+    script.onload = () => resolve()
+    script.onerror = () =>
+      reject(new Error('Could not load Razorpay Checkout. Check your connection and try again.'))
+    document.head.appendChild(script)
+  })
+}
+
+// ─── State ───────────────────────────────────────────────────────────────────
+
+const route = useRoute()
+const router = useRouter()
+const bookingReference = String(route.params.reference)
+
+const isPaying = ref(false)
+const paymentError = ref('')
+const paymentSuccess = ref(false)
+const copied = ref(false)
+
+// ─── Resource ────────────────────────────────────────────────────────────────
+
 const group = createResource({
-  url: 'event_management.event_management.doctype.event_registration.api.get_ticket_group_details',
-  params: {
-    booking_reference: bookingReference
-  },
-  auto: true
+  url: `${API_BASE}.get_ticket_group_details`,
+  params: { booking_reference: bookingReference },
+  auto: true,
 })
 
+// ─── Derived state ───────────────────────────────────────────────────────────
+
 const data = computed(() => group.data as TicketGroup | null)
-const ticketsWithQr = computed(() =>
-  data.value?.tickets.filter(ticket => ticket.has_qr_code) || []
+const isPaid = computed(() => data.value?.payment_status === 'Paid')
+const needsPayment = computed(
+  () => !!data.value && !isPaid.value && data.value.total_amount > 0
 )
-const ticketsNotConfirmed = computed(() =>
-  data.value?.tickets.filter(ticket =>
-    !['Confirmed', 'Checked In'].includes(ticket.registration_status)
-  ) || []
+const ticketsWithQr = computed(
+  () => data.value?.tickets.filter((t) => t.has_qr_code) ?? []
+)
+const ticketsNotConfirmed = computed(
+  () => data.value?.tickets.filter((t) => !['Confirmed', 'Checked In'].includes(t.registration_status)) ?? []
 )
 const bookingError = computed(() => {
   const error = group.error as ResourceError | null
-  return error?.messages?.join('\n')
-    || 'The booking service could not load this booking. Please refresh or contact the event organizer.'
+  return (
+    error?.messages?.join('\n') ||
+    'The booking service could not load this booking. Please refresh or contact the event organizer.'
+  )
 })
+
+// ─── UI actions ──────────────────────────────────────────────────────────────
+
+async function copyReference() {
+  try {
+    await navigator.clipboard.writeText(data.value?.booking_reference || bookingReference)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 1500)
+  } catch {
+    copied.value = false
+  }
+}
 
 function openTicket(ticket: TicketGroupItem) {
   if (!ticket.has_qr_code) return
   router.push(`/ticket/${encodeURIComponent(ticket.name)}`)
 }
 
+// ─── Payment flow ────────────────────────────────────────────────────────────
+
+async function verifyPayment(response: RazorpayPaymentResponse) {
+  try {
+    await callApi('verify_ticket_payment', {
+      booking_reference: bookingReference,
+      razorpay_order_id: response.razorpay_order_id,
+      razorpay_payment_id: response.razorpay_payment_id,
+      razorpay_signature: response.razorpay_signature,
+    })
+    paymentSuccess.value = true
+    paymentError.value = ''
+    await group.reload()
+  } catch (error) {
+    paymentError.value =
+      error instanceof Error
+        ? error.message
+        : 'Payment verification could not be completed. Refresh the booking status before trying again.'
+  }
+}
+
+async function payForBooking() {
+  if (isPaying.value || !data.value || data.value.payment_status === 'Paid') return
+
+  const booking = data.value
+  isPaying.value = true
+  paymentError.value = ''
+  paymentSuccess.value = false
+
+  try {
+    const order = await callApi<RazorpayOrder>('create_ticket_payment_order', {
+      booking_reference: bookingReference,
+    })
+    await loadRazorpayCheckout()
+
+    if (!window.Razorpay) {
+      throw new Error('Razorpay Checkout did not initialize. Please try again.')
+    }
+
+    const checkout = new window.Razorpay({
+      key: order.key_id,
+      amount: order.amount,
+      currency: order.currency,
+      name: 'Event Management',
+      description: `Tickets for ${order.event || booking.event}`,
+      order_id: order.order_id,
+      prefill: order.prefill,
+      theme: { color: '#2563EB' },
+      handler: (response) => void verifyPayment(response),
+    })
+
+    checkout.on('payment.failed', (response) => {
+      paymentError.value =
+        response.error?.description || 'Payment was not completed. You can try again.'
+    })
+    checkout.open()
+  } catch (error) {
+    paymentError.value =
+      error instanceof Error
+        ? error.message
+        : 'Could not start Razorpay Checkout. Please try again.'
+  } finally {
+    isPaying.value = false
+  }
+}
+
+// ─── Formatting helpers ──────────────────────────────────────────────────────
+
 function formatPrice(price: number) {
   return `₹${Number(price || 0).toFixed(2)}`
+}
+
+function registrationTheme(status: string) {
+  if (status === 'Cancelled') return 'red'
+  if (['Confirmed', 'Checked In'].includes(status)) return 'green'
+  return 'amber'
 }
 </script>
 
 <template>
-  <div class="min-h-full bg-surface-gray-1">
-    <header class="border-b border-outline-gray-1 bg-surface-base">
-      <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-        <div class="flex items-center gap-3">
-          <span class="grid size-10 place-items-center rounded-5 bg-surface-blue-2 text-ink-blue-7">
-            <Icon icon="lucide-calendar-days" class="size-5" />
+  <div class="flex min-h-screen flex-col bg-[#F7F8FA]">
+    <!-- Header -->
+    <header class="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white">
+      <div class="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+        <button class="flex items-center gap-3" @click="router.push('/')">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#2563EB] shadow-sm"
+          >
+            <Icon icon="lucide-calendar-days" class="h-[18px] w-[18px] text-white" />
           </span>
-          <div>
-            <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
-              Event Management
-            </p>
-            <p class="text-sm font-semibold text-ink-gray-8">Attendee portal</p>
+          <div class="text-left leading-tight">
+            <p class="text-[15px] font-semibold text-[#111827]">Event Management</p>
+            <p class="text-xs text-[#6B7280]">Attendee portal</p>
           </div>
-        </div>
+        </button>
 
-        <Button
-          label="Browse events"
-          icon-left="lucide-arrow-left"
-          variant="outline"
-          @click="router.push('/events')"
-        />
+        <div class="flex items-center gap-2">
+          <button
+            class="hidden h-9 items-center gap-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] transition-colors hover:bg-[#F9FAFB] sm:inline-flex"
+            @click="router.push('/my-registrations')"
+          >
+            <Icon icon="lucide-ticket" class="h-4 w-4" />
+            My registrations
+          </button>
+          <button
+            class="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] transition-colors hover:bg-[#F9FAFB]"
+            @click="router.push('/events')"
+          >
+            <Icon icon="lucide-arrow-left" class="h-4 w-4" />
+            Browse events
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <div v-if="group.loading" class="rounded-6 border border-outline-gray-1 bg-surface-base p-8 text-center shadow-sm" role="status" aria-busy="true">
-        <span class="mx-auto grid size-12 place-items-center rounded-full bg-surface-blue-1 text-ink-blue-7">
-          <span class="size-6 animate-spin rounded-full border-2 border-outline-gray-2 border-t-ink-blue-6"></span>
-        </span>
-        <p class="mt-4 text-sm font-medium text-ink-gray-7">Getting your booking ready...</p>
-        <span class="sr-only">Loading booking details</span>
-      </div>
+    <main class="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6">
+      <!-- Loading -->
+      <section
+        v-if="group.loading && !data"
+        role="status"
+        aria-busy="true"
+        class="flex flex-col items-center justify-center gap-4 rounded-[14px] border border-[#E5E7EB] bg-white py-20"
+      >
+        <Spinner class="h-6 w-6" />
+        <div class="text-center">
+          <p class="text-base font-semibold text-[#111827]">Getting your booking ready...</p>
+          <p class="mt-1 text-sm text-[#6B7280]">Loading booking details</p>
+        </div>
+      </section>
 
-      <div v-else-if="group.error">
-        <Alert title="Unable to load booking details" theme="red">
-          <template #description>
-            <p class="whitespace-pre-line">{{ bookingError }}</p>
-          </template>
-          <template #actions>
-            <Button
-              label="Try again"
-              icon-left="lucide-refresh-cw"
-              size="sm"
-              variant="outline"
-              @click="group.reload()"
-            />
-          </template>
-        </Alert>
-      </div>
+      <!-- Error -->
+      <Alert v-else-if="group.error" title="Unable to load booking details" theme="red">
+        <template #description>
+          <p class="whitespace-pre-line">{{ bookingError }}</p>
+        </template>
+        <template #actions>
+          <button
+            class="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] hover:bg-[#F9FAFB]"
+            @click="group.reload()"
+          >
+            <Icon icon="lucide-refresh-cw" class="h-3.5 w-3.5" />
+            Try again
+          </button>
+        </template>
+      </Alert>
 
-      <Alert
+      <!-- Not found -->
+      <section
         v-else-if="!data"
-        title="Booking not found"
-        description="This booking may have expired or is no longer available."
-        theme="amber"
-      />
+        class="flex flex-col items-center rounded-[14px] border border-dashed border-[#D1D5DB] bg-white px-6 py-16 text-center"
+      >
+        <span class="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] bg-[#F1F5F9]">
+          <Icon icon="lucide-file-question" class="h-6 w-6 text-[#2563EB]" />
+        </span>
+        <h3 class="text-base font-semibold text-[#111827]">Booking not found</h3>
+        <p class="mt-1 max-w-sm text-sm text-[#6B7280]">
+          This booking may have expired or is no longer available.
+        </p>
+      </section>
 
       <template v-else>
         <!-- Hero -->
-        <section class="relative isolate overflow-hidden rounded-6 bg-gradient-to-br from-surface-gray-9 via-surface-gray-8 to-surface-gray-7 px-5 py-8 text-white shadow-md sm:px-8 sm:py-10">
-          <div class="pointer-events-none absolute -right-24 -top-40 size-80 rounded-full border border-white/10 shadow-[0_0_0_32px_rgba(255,255,255,0.03),0_0_0_64px_rgba(255,255,255,0.02)]"></div>
-          <div class="pointer-events-none absolute -bottom-36 left-1/3 size-72 rounded-full bg-white/5 blur-3xl"></div>
-
-          <div class="relative flex flex-col gap-7 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-start gap-4">
-              <span class="grid size-12 shrink-0 place-items-center rounded-full bg-surface-green-5 text-white ring-4 ring-white/15">
-                <Icon icon="lucide-check" class="size-6" />
-              </span>
-              <div>
-                <Badge label="Booking received" theme="green" variant="subtle" />
-                <h1 class="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                  You’re on the list!
-                </h1>
-                <p class="mt-2 max-w-xl text-sm leading-6 text-white/70 sm:text-base">
-                  Your tickets for <strong class="font-semibold text-white">{{ data.event }}</strong>
-                  are ready to view. Keep this reference handy.
-                </p>
-                <div class="mt-4 flex flex-wrap items-center gap-2">
-                  <Badge
-                    :label="`Payment ${data.payment_status}`"
-                    :theme="data.payment_status === 'Paid' ? 'green' : 'amber'"
-                    variant="subtle"
-                  />
-                  <Badge
-                    :label="`${data.total_tickets} ${data.total_tickets === 1 ? 'ticket' : 'tickets'}`"
-                    theme="blue"
-                    variant="subtle"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div class="relative h-fit self-start rounded-5 border border-white/20 bg-white/10 px-4 py-3 sm:w-72 sm:shrink-0 sm:self-center">
-              <p class="text-xs font-medium uppercase tracking-[0.14em] text-white/60">
-                Booking reference
-              </p>
-              <p class="mt-2 break-all font-mono text-sm font-semibold text-white">
-                {{ data.booking_reference }}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <!-- Stats -->
-        <section class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-          <div class="rounded-5 border border-outline-gray-1 bg-surface-base p-4 shadow-sm transition-shadow hover:shadow-md">
-            <div class="flex items-center gap-3">
-              <span class="grid size-11 place-items-center rounded-5 bg-surface-blue-2 text-ink-blue-7">
-                <Icon icon="lucide-ticket" class="size-5" />
+        <section class="overflow-hidden rounded-[16px] bg-[#0F172A] text-white">
+          <div class="flex flex-col gap-6 p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
+            <div class="flex items-start gap-5">
+              <span
+                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full"
+                :class="isPaid ? 'bg-[#16A34A]' : 'bg-[#2563EB]'"
+              >
+                <Icon
+                  :icon="isPaid ? 'lucide-check' : 'lucide-clock-3'"
+                  class="h-7 w-7 text-white"
+                />
               </span>
               <div class="min-w-0">
-                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Ticket type</p>
-                <p class="mt-1 truncate font-semibold text-ink-gray-9">{{ data.ticket_type }}</p>
-              </div>
-            </div>
-          </div>
-          <div class="rounded-5 border border-outline-gray-1 bg-surface-base p-4 shadow-sm transition-shadow hover:shadow-md">
-            <div class="flex items-center gap-3">
-              <span class="grid size-11 place-items-center rounded-5 bg-surface-green-2 text-ink-green-7">
-                <Icon icon="lucide-users-round" class="size-5" />
-              </span>
-              <div>
-                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Attendees</p>
-                <p class="mt-1 font-semibold text-ink-gray-9">
-                  {{ data.total_tickets }} {{ data.total_tickets === 1 ? 'ticket' : 'tickets' }}
+                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
+                  {{ isPaid ? 'Booking confirmed' : 'Payment pending' }}
+                </p>
+                <h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+                  {{ isPaid ? "You're on the list!" : 'Almost there' }}
+                </h1>
+                <p class="mt-2 max-w-xl text-sm leading-6 text-[#94A3B8]">
+                  <template v-if="isPaid">
+                    Your tickets for <span class="font-medium text-white">{{ data.event }}</span>
+                    are ready. Show the QR code at the entrance.
+                  </template>
+                  <template v-else>
+                    Complete payment for <span class="font-medium text-white">{{ data.event }}</span>
+                    to confirm your tickets.
+                  </template>
                 </p>
               </div>
             </div>
-          </div>
-          <div class="rounded-5 border border-outline-gray-1 bg-surface-base p-4 shadow-sm transition-shadow hover:shadow-md">
-            <div class="flex items-center gap-3">
-              <span class="grid size-11 place-items-center rounded-5 bg-surface-amber-2 text-lg font-semibold text-ink-amber-7">
-                ₹
-              </span>
-              <div>
-                <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Total amount</p>
-                <p class="mt-1 font-semibold text-ink-gray-9">{{ formatPrice(data.total_amount) }}</p>
+
+            <div class="rounded-[12px] border border-[#1E293B] bg-[#111C33] p-4 md:min-w-[240px]">
+              <p class="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
+                Booking reference
+              </p>
+              <div class="mt-1.5 flex items-center justify-between gap-3">
+                <p class="truncate font-mono text-base font-semibold text-white">
+                  {{ data.booking_reference }}
+                </p>
+                <button
+                  class="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[#334155] px-2 text-xs font-medium text-[#CBD5E1] transition-colors hover:bg-[#1E293B] hover:text-white"
+                  @click="copyReference"
+                >
+                  <Icon
+                    :icon="copied ? 'lucide-check' : 'lucide-copy'"
+                    class="h-3.5 w-3.5"
+                  />
+                  {{ copied ? 'Copied' : 'Copy' }}
+                </button>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Tickets -->
-        <section class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-sm">
-          <div class="flex flex-wrap items-end justify-between gap-3 border-b border-outline-gray-1 px-5 py-5 sm:px-6">
-            <div>
-              <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Your reservation</p>
-              <h2 class="mt-1 text-xl font-semibold text-ink-gray-9">Tickets &amp; attendees</h2>
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <!-- Tickets -->
+          <section class="min-w-0 rounded-[14px] border border-[#E5E7EB] bg-white shadow-sm">
+            <div class="flex items-center justify-between gap-4 border-b border-[#F1F5F9] px-6 py-4">
+              <div>
+                <h2 class="text-base font-semibold text-[#111827]">Tickets &amp; attendees</h2>
+                <p class="text-xs text-[#6B7280]">
+                  {{ ticketsWithQr.length }} of {{ data.tickets.length }} ready to use
+                </p>
+              </div>
+              <button
+                class="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-[#374151] transition-colors hover:bg-[#F9FAFB] disabled:opacity-50"
+                :disabled="group.loading"
+                @click="group.reload()"
+              >
+                <Spinner v-if="group.loading" class="h-3.5 w-3.5" />
+                <Icon v-else icon="lucide-refresh-cw" class="h-3.5 w-3.5" />
+                Refresh
+              </button>
             </div>
-            <Badge :label="`${data.tickets.length} ${data.tickets.length === 1 ? 'ticket' : 'tickets'}`" theme="gray" variant="subtle" />
-          </div>
 
-          <div class="space-y-3 p-4 sm:p-5">
-            <article
-              v-for="(ticket, index) in data.tickets"
-              :key="ticket.name"
-              class="group flex flex-col gap-4 rounded-5 border border-outline-gray-1 border-l-4 border-l-outline-blue-3 bg-surface-base p-4 transition-shadow hover:shadow-md sm:flex-row sm:items-center sm:justify-between sm:p-5"
-            >
-              <div class="flex min-w-0 items-start gap-3">
-                <span class="grid size-11 shrink-0 place-items-center rounded-5 bg-surface-blue-1 text-ink-blue-7 transition-colors group-hover:bg-surface-blue-2">
-                  <Icon icon="lucide-ticket-check" class="size-5" />
-                </span>
-                <div class="min-w-0">
-                  <p class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">Ticket {{ index + 1 }}</p>
-                  <h3 class="mt-0.5 break-words font-semibold text-ink-gray-9">
-                    {{ ticket.attendee_name }}
-                  </h3>
-                  <p class="mt-1 text-sm text-ink-gray-6">
-                    {{ ticket.ticket_type }} <span class="mx-1 text-ink-gray-4">·</span> {{ formatPrice(ticket.ticket_price) }}
-                  </p>
-                  <div class="mt-3 flex flex-wrap gap-2">
-                    <Badge
-                      :label="ticket.registration_status"
-                      :theme="ticket.registration_status === 'Cancelled'
-                        ? 'red'
-                        : ['Confirmed', 'Checked In'].includes(ticket.registration_status) ? 'green' : 'amber'"
-                      variant="subtle"
-                    />
-                    <Badge
-                      :label="ticket.payment_status"
-                      :theme="ticket.payment_status === 'Paid' ? 'green' : 'amber'"
-                      variant="subtle"
-                    />
+            <div class="space-y-3 p-6">
+              <article
+                v-for="(ticket, index) in data.tickets"
+                :key="ticket.name"
+                class="flex overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white transition-colors hover:border-[#CBD5E1]"
+              >
+                <!-- Stub -->
+                <div
+                  class="flex w-16 shrink-0 flex-col items-center justify-center border-r border-dashed border-[#E5E7EB] bg-[#F8FAFC]"
+                >
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]">
+                    No.
+                  </span>
+                  <span class="text-xl font-bold text-[#2563EB]">{{ index + 1 }}</span>
+                </div>
+
+                <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div class="min-w-0 space-y-1.5">
+                    <div class="flex items-center gap-2.5">
+                      <span
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-sm font-semibold text-[#2563EB]"
+                      >
+                        {{ ticket.attendee_name.charAt(0).toUpperCase() }}
+                      </span>
+                      <h3 class="truncate text-sm font-semibold text-[#111827]">
+                        {{ ticket.attendee_name }}
+                      </h3>
+                    </div>
+                    <p class="text-xs text-[#6B7280]">
+                      {{ ticket.ticket_type }}
+                      <span class="mx-1 text-[#CBD5E1]">·</span>
+                      {{ formatPrice(ticket.ticket_price) }}
+                    </p>
+                    <div class="flex flex-wrap gap-1.5">
+                      <Badge
+                        :label="ticket.registration_status"
+                        :theme="registrationTheme(ticket.registration_status)"
+                        variant="subtle"
+                        size="sm"
+                      />
+                      <Badge
+                        :label="ticket.payment_status"
+                        :theme="ticket.payment_status === 'Paid' ? 'green' : 'amber'"
+                        variant="subtle"
+                        size="sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="shrink-0">
+                    <div
+                      v-if="!ticket.has_qr_code"
+                      class="inline-flex items-center gap-2 rounded-[8px] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#6B7280]"
+                    >
+                      <Icon icon="lucide-clock-3" class="h-3.5 w-3.5" />
+                      {{ isPaid ? 'QR code pending' : 'Available after payment' }}
+                    </div>
+                    <button
+                      v-else
+                      class="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[#2563EB] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8]"
+                      @click="openTicket(ticket)"
+                    >
+                      <Icon icon="lucide-qr-code" class="h-4 w-4 text-white" />
+                      View ticket
+                    </button>
                   </div>
                 </div>
-              </div>
+              </article>
 
-              <div class="flex items-center justify-between gap-3 sm:justify-end">
-                <div v-if="!ticket.has_qr_code" class="flex items-center gap-2 text-sm text-ink-gray-5">
-                  <Icon icon="lucide-clock-3" class="size-4 shrink-0" />
-                  <span>QR code pending</span>
-                </div>
-                <Button
-                  v-else
-                  label="View ticket"
-                  icon-right="lucide-arrow-up-right"
-                  variant="solid"
-                  theme="blue"
-                  class="w-full sm:w-auto"
-                  @click="openTicket(ticket)"
-                />
-              </div>
-            </article>
-          </div>
-
-          <div class="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
-            <Alert
-              v-if="ticketsWithQr.length < data.total_tickets"
-              title="Some QR codes are not available yet"
-              description="Refresh the booking status to retry."
-              theme="amber"
-            />
-            <Alert
-              v-else-if="ticketsNotConfirmed.length"
-              title="Some registrations are not confirmed"
-              description="Cancelled registrations cannot be used for entry."
-              theme="amber"
-            />
-
-            <div class="flex flex-col-reverse justify-between gap-3 border-t border-outline-gray-1 pt-4 sm:flex-row sm:items-center">
-              <p class="flex items-center gap-2 text-xs text-ink-gray-5">
-                <Icon icon="lucide-shield-check" class="size-4 shrink-0 text-ink-green-6" />
-                Keep your ticket ready when arriving at the event.
-              </p>
-              <Button
-                label="Refresh status"
-                icon-left="lucide-refresh-cw"
-                variant="outline"
-                :loading="group.loading"
-                @click="group.reload()"
+              <Alert
+                v-if="isPaid && ticketsWithQr.length < data.total_tickets"
+                title="Some QR codes are not available yet"
+                description="Refresh the booking status to retry."
+                theme="amber"
+              />
+              <Alert
+                v-else-if="isPaid && ticketsNotConfirmed.length"
+                title="Some registrations are not confirmed"
+                description="Cancelled registrations cannot be used for entry."
+                theme="amber"
               />
             </div>
-          </div>
-        </section>
+          </section>
+
+          <!-- Sidebar -->
+          <aside class="min-w-0 space-y-6 lg:sticky lg:top-24 lg:self-start">
+            <!-- Payment -->
+            <section
+              v-if="needsPayment"
+              class="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-sm"
+            >
+              <div class="bg-[#0F172A] px-6 py-5 text-white">
+                <p class="text-xs font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
+                  Amount due
+                </p>
+                <p class="mt-1 text-3xl font-bold tracking-tight">
+                  {{ formatPrice(data.total_amount) }}
+                </p>
+              </div>
+              <div class="space-y-4 p-6">
+                <p class="text-sm text-[#6B7280]">
+                  Your entry QR codes are issued once Razorpay verifies your payment.
+                </p>
+                <Alert v-if="paymentError" title="Payment needs attention" theme="red">
+                  <template #description>
+                    <p class="whitespace-pre-line">{{ paymentError }}</p>
+                  </template>
+                </Alert>
+                <Alert v-else-if="paymentSuccess" title="Payment received" theme="green">
+                  <template #description>
+                    <p>Refreshing your confirmed ticket details...</p>
+                  </template>
+                </Alert>
+                <button
+                  class="flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-[#2563EB] text-[15px] font-semibold text-white transition-colors hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-[#CBD5E1]"
+                  :disabled="isPaying || group.loading"
+                  @click="payForBooking"
+                >
+                  <Spinner v-if="isPaying" class="h-4 w-4 text-white" />
+                  <Icon v-else icon="lucide-lock" class="h-4 w-4 text-white" />
+                  Pay {{ formatPrice(data.total_amount) }}
+                </button>
+              </div>
+            </section>
+
+            <!-- Summary -->
+            <section class="rounded-[14px] border border-[#E5E7EB] bg-white shadow-sm">
+              <div class="border-b border-[#F1F5F9] px-6 py-4">
+                <h2 class="text-base font-semibold text-[#111827]">Booking summary</h2>
+              </div>
+              <dl class="divide-y divide-[#F1F5F9] px-6 text-sm">
+                <div class="flex items-center justify-between gap-4 py-3.5">
+                  <dt class="flex items-center gap-2 text-[#6B7280]">
+                    <Icon icon="lucide-calendar-days" class="h-4 w-4 text-[#2563EB]" />
+                    Event
+                  </dt>
+                  <dd class="truncate text-right font-medium text-[#111827]">{{ data.event }}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-4 py-3.5">
+                  <dt class="flex items-center gap-2 text-[#6B7280]">
+                    <Icon icon="lucide-ticket" class="h-4 w-4 text-[#2563EB]" />
+                    Ticket type
+                  </dt>
+                  <dd class="truncate text-right font-medium text-[#111827]">{{ data.ticket_type }}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-4 py-3.5">
+                  <dt class="flex items-center gap-2 text-[#6B7280]">
+                    <Icon icon="lucide-users-round" class="h-4 w-4 text-[#2563EB]" />
+                    Attendees
+                  </dt>
+                  <dd class="font-medium text-[#111827]">{{ data.total_tickets }}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-4 py-3.5">
+                  <dt class="flex items-center gap-2 text-[#6B7280]">
+                    <Icon icon="lucide-credit-card" class="h-4 w-4 text-[#2563EB]" />
+                    Payment
+                  </dt>
+                  <dd>
+                    <Badge
+                      :label="data.payment_status"
+                      :theme="isPaid ? 'green' : 'amber'"
+                      variant="subtle"
+                      size="sm"
+                    />
+                  </dd>
+                </div>
+                <div class="flex items-center justify-between gap-4 py-4">
+                  <dt class="font-semibold text-[#111827]">Total</dt>
+                  <dd class="text-lg font-bold text-[#111827]">{{ formatPrice(data.total_amount) }}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <!-- Help -->
+            <section class="rounded-[14px] border border-[#E5E7EB] bg-white p-5 shadow-sm">
+              <div class="space-y-3 text-sm">
+                <div class="flex items-start gap-3">
+                  <Icon icon="lucide-qr-code" class="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
+                  <p class="text-[#6B7280]">Show each attendee's QR code at the entrance.</p>
+                </div>
+                <div class="flex items-start gap-3">
+                  <Icon icon="lucide-shield-check" class="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
+                  <p class="text-[#6B7280]">Keep your booking reference handy for support.</p>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
       </template>
     </main>
+
+    <footer class="border-t border-[#E5E7EB] bg-white">
+      <div
+        class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-5 text-sm text-[#6B7280] sm:flex-row sm:px-6"
+      >
+        <div class="flex items-center gap-2">
+          <span class="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#2563EB]">
+            <Icon icon="lucide-calendar-days" class="h-3.5 w-3.5 text-white" />
+          </span>
+          <span class="font-medium text-[#374151]">Event Management</span>
+        </div>
+        <span>Find your next experience.</span>
+      </div>
+    </footer>
   </div>
 </template>

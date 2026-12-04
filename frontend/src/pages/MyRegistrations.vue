@@ -80,19 +80,19 @@ function statusClass(status) {
       <div class="hero-inner">
         <div class="topline">
           <div class="logo">
-            <span class="logo-icon">✦</span>
-            <span class="logo-text">EVENT MANAGEMENT</span>
+            <span>✦</span>
+            <span>EVENT MANAGEMENT</span>
           </div>
 
           <button class="btn-glass" :disabled="loading" @click="refreshRegistrations">
-            <span v-if="loading" class="spinner-small"></span>
+            <span v-if="loading"></span>
             <span v-else>↻</span>
             &nbsp;Refresh
           </button>
         </div>
 
         <div class="hero-text">
-          <span class="badge-gold">YOUR BOOKINGS</span>
+          <span>YOUR BOOKINGS</span>
           <h1>My Bookings</h1>
           <p>View your bookings and each attendee’s ticket.</p>
         </div>
@@ -102,8 +102,8 @@ function statusClass(status) {
     <main class="container">
 
       <!-- Loading -->
-      <div v-if="loading" class="message">
-        <div class="spinner"></div>
+      <div v-if="loading" class="spinner">
+        <div class="spinner-small"></div>
         Loading your registrations...
       </div>
 
@@ -153,7 +153,7 @@ function statusClass(status) {
 
             <div class="detail">
               <span class="label">PAYMENT STATUS</span>
-              <span class="badge small" :class="statusClass(item.payment_status)">
+              <span>
                 {{ item.payment_status || '—' }}
               </span>
             </div>
@@ -215,16 +215,15 @@ function statusClass(status) {
 <style scoped>
 .page {
   min-height: 100vh;
-  background: #f1f3f8;
-  font-family: Arial, sans-serif;
-  color: #202b43;
+  background: #f7f8fa;
+  color: #1f2937;
 }
 
 /* Hero */
 .hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(125deg, #182d58, #354e85);
+  background: linear-gradient(125deg, #0f172a, #1e3a8a);
   color: #ffffff;
   padding-bottom: 70px;
 }
@@ -263,7 +262,7 @@ function statusClass(status) {
 }
 
 .logo-icon {
-  color: #f6d58c;
+  color: #60a5fa;
   font-size: 20px;
 }
 
@@ -284,8 +283,8 @@ function statusClass(status) {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 2px;
-  color: #182d58;
-  background: #f6d58c;
+  color: #1d4ed8;
+  background: #dbeafe;
 }
 
 .hero-text h1 {
@@ -345,7 +344,7 @@ function statusClass(status) {
   top: 0;
   bottom: 0;
   width: 6px;
-  background: linear-gradient(180deg, #354e85, #f6d58c);
+  background: linear-gradient(180deg, #2563eb, #60a5fa);
 }
 
 .registration-card:hover {
@@ -358,7 +357,7 @@ function statusClass(status) {
 }
 
 .registration-card.cancelled::before {
-  background: #d9a79f;
+  background: #cbd5e1;
 }
 
 .card-top {
@@ -373,7 +372,7 @@ function statusClass(status) {
   margin: 6px 0 0;
   font-size: 24px;
   font-weight: 750;
-  color: #1c315d;
+  color: #111827;
 }
 
 .divider {
@@ -396,14 +395,14 @@ function statusClass(status) {
 }
 
 .detail strong {
-  color: #26344f;
+  color: #374151;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
 .amount {
   font-size: 18px !important;
-  color: #1c315d !important;
+  color: #2563eb !important;
 }
 
 /* Badges */
@@ -465,17 +464,18 @@ function statusClass(status) {
   border: none;
   border-radius: 10px;
   color: #ffffff;
-  background: linear-gradient(125deg, #182d58, #354e85);
+  background: #111827;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 8px 20px rgba(24, 45, 88, 0.22);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
   transition: transform 0.15s, box-shadow 0.15s;
 }
 
 .btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 12px 26px rgba(24, 45, 88, 0.3);
+  background: #1f2937;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.24);
 }
 
 .btn-danger {
@@ -531,18 +531,19 @@ function statusClass(status) {
   padding: 15px 32px;
   border: none;
   border-radius: 10px;
-  background: #f6d58c;
-  color: #182d58;
+  background: #111827;
+  color: #ffffff;
   font-size: 15px;
   font-weight: 750;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(24, 45, 88, 0.18);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
   transition: transform 0.15s, box-shadow 0.15s;
 }
 
 .btn-gold:hover {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(24, 45, 88, 0.26);
+  background: #1f2937;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.24);
 }
 
 /* States */
@@ -562,7 +563,7 @@ function statusClass(status) {
 .message h3 {
   margin: 0;
   font-size: 20px;
-  color: #1c315d;
+  color: #111827;
 }
 
 .message p {
@@ -590,7 +591,7 @@ function statusClass(status) {
   width: 28px;
   height: 28px;
   border: 3px solid #dfe5f2;
-  border-top-color: #354e85;
+  border-top-color: #2563eb;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

@@ -2,6 +2,8 @@
 # Copyright (c) 2026, Muskaan and Contributors
 # See license.txt
 
+import hashlib
+import hmac
 from unittest.mock import Mock, patch
 
 import frappe
@@ -11,6 +13,7 @@ from event_management.event_management.doctype.event_attendee import api as atte
 from event_management.event_management.doctype.event_attendee.api import (
     _get_or_create_current_user_attendee,
     get_current_user_attendee,
+    get_session_context,
     get_session_user,
 )
 from event_management.event_management.doctype.event_registration import api as registration_api
@@ -21,19 +24,57 @@ from event_management.event_management.doctype.event_registration.event_registra
     check_in_with_qr,
     cancel_my_registration,
     create_signed_qr_token,
+    get_qr_signing_key,
     get_my_registrations,
     verify_signed_qr_token,
 )
 from event_management.event_management.doctype.event_registration.api import (
+    create_ticket_payment_order,
     create_ticket_group,
     get_ticket_group_details,
     get_ticket_details,
     mark_ticket_group_paid,
     register_for_event,
+    verify_ticket_payment,
 )
 
 
 class IntegrationTestEventRegistration(IntegrationTestCase):
+
+    def test_qr_signing_key_uses_frappe_encryption_key(self):
+        with patch.object(
+            registration_document,
+            "get_encryption_key",
+            return_value="frappe-encryption-key",
+        ) as get_encryption_key:
+            self.assertEqual(
+                get_qr_signing_key(),
+                b"frappe-encryption-key",
+            )
+
+        get_encryption_key.assert_called_once_with()
+
+    def test_qr_image_generation_creates_png(self):
+        registration = frappe.get_doc(
+            {
+                "doctype": "Event Registration",
+                "name": "TEST-QR-IMAGE",
+                "qr_code_token": create_signed_qr_token(),
+            }
+        )
+        file_doc = frappe._dict(file_url="/private/files/test.png")
+        with patch.object(
+            registration_document,
+            "save_file",
+            return_value=file_doc,
+        ) as save_file, patch.object(registration, "db_set"):
+            registration.generate_qr_image()
+
+        self.assertEqual(
+            save_file.call_args.kwargs["content"][:8],
+            b"\x89PNG\r\n\x1a\n",
+        )
+        self.assertEqual(registration.qr_code, file_doc.file_url)
 
     def test_guest_cannot_resolve_attendee_from_email(self):
         with patch.object(frappe, "session", frappe._dict(user="Guest")), patch.object(
@@ -46,7 +87,16 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         get_doc.assert_not_called()
 
     def test_guest_can_check_session_login_state(self):
-        with patch.object(frappe, "session", frappe._dict(user="Guest")):
+        with patch.object(frappe, "session", frappe._dict(user="Guest")), patch.object(
+            frappe.sessions,
+            "get_csrf_token",
+            return_value="test-csrf-token",
+        ), patch.object(frappe.db, "commit") as commit:
+            self.assertEqual(
+                get_session_context(),
+                {"user": "Guest", "csrf_token": "test-csrf-token"},
+            )
+            commit.assert_called_once_with()
             self.assertEqual(get_session_user(), "Guest")
 
     def test_current_frappe_user_updates_matching_attendee_profile(self):
@@ -66,16 +116,37 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             "get_doc",
             side_effect=[user, attendee],
         ), patch.object(
-            frappe,
-            "get_list",
-            return_value=[frappe._dict(name="TEST-ATTENDEE")],
+            frappe.db,
+            "get_value",
+            return_value="TEST-ATTENDEE",
         ):
             result = _get_or_create_current_user_attendee()
 
         self.assertEqual(result, attendee)
         self.assertEqual(attendee.attendee_name, "Muskaan")
         self.assertEqual(attendee.attendee_phone, "1234567890")
-        attendee.save.assert_called_once_with()
+        attendee.save.assert_called_once_with(ignore_permissions=True)
+
+    def test_current_frappe_user_creates_attendee_without_doctype_permissions(self):
+        user = frappe._dict(
+            email="muskaan@example.com",
+            full_name="Muskaan",
+            mobile_no="1234567890",
+        )
+        attendee = Mock()
+        with patch.object(frappe, "session", frappe._dict(user="muskaan@example.com")), patch.object(
+            frappe,
+            "get_doc",
+            side_effect=[user, attendee],
+        ), patch.object(
+            frappe.db,
+            "get_value",
+            return_value=None,
+        ):
+            result = _get_or_create_current_user_attendee()
+
+        self.assertEqual(result, attendee)
+        attendee.insert.assert_called_once_with(ignore_permissions=True)
 
     def test_register_for_event_submits_registration(self):
         registration = Mock()
@@ -107,6 +178,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
 
         registration.insert.assert_called_once_with(ignore_permissions=True)
         registration.submit.assert_called_once_with()
+        self.assertTrue(result["success"])
         self.assertEqual(result["name"], "TEST-SUBMITTED-REGISTRATION")
 
     def test_register_for_someone_else_creates_attendee_and_registration(self):
@@ -201,7 +273,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
 
         get_doc.assert_not_called()
 
-    def test_single_ticket_booking_confirms_registration_without_payment(self):
+    def test_single_ticket_booking_reserves_registration_until_payment(self):
         attendee_doc = Mock()
         attendee_doc.name = "TEST-ATTENDEE"
         registration = Mock(total_amount=500)
@@ -259,12 +331,12 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             )
 
         registration_data = get_doc.call_args_list[1].args[0]
-        self.assertEqual(registration_data["registration_status"], "Confirmed")
+        self.assertEqual(registration_data["registration_status"], "Pending")
         self.assertEqual(registration_data["payment_status"], "Pending")
         registration.insert.assert_called_once_with(ignore_permissions=True)
         registration.submit.assert_called_once_with()
 
-    def test_group_booking_creates_confirmed_registration_per_attendee(self):
+    def test_group_booking_creates_pending_registration_per_attendee(self):
         attendee_docs = [
             Mock(name="TEST-ATTENDEE-ONE"),
             Mock(name="TEST-ATTENDEE-TWO"),
@@ -337,6 +409,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
 
         self.assertEqual(result["total_tickets"], 2)
         self.assertEqual(result["total_amount"], 1000)
+        self.assertTrue(result["success"])
         self.assertTrue(result["booking_reference"])
         self.assertEqual(get_doc.call_count, 4)
         for registration in registrations:
@@ -352,17 +425,171 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             {doc["booking_reference"] for doc in registration_docs},
             {result["booking_reference"]},
         )
-        self.assertEqual(
-            {doc["booking_person"] for doc in registration_docs},
-            {"TEST-PURCHASER"},
-        )
-        self.assertEqual(
-            {doc["booking_email"] for doc in registration_docs},
-            {"buyer@example.com"},
+        self.assertTrue(
+            all(
+                "booking_person" not in doc
+                and "booking_email" not in doc
+                and "attendee_email" not in doc
+                for doc in registration_docs
+            )
         )
         self.assertTrue(
-            all(doc["registration_status"] == "Confirmed" for doc in registration_docs)
+            all(doc["registration_status"] == "Pending" for doc in registration_docs)
         )
+
+    def test_payment_order_uses_server_total_and_saves_order_id(self):
+        registration = frappe._dict(
+            name="REG-PENDING",
+            attendee="BUYER",
+            registration_status="Pending",
+            payment_status="Pending",
+            total_amount=250.25,
+            event="TEST-EVENT",
+        )
+        client = Mock()
+        client.order.create.return_value = {"id": "order_test"}
+        settings = Mock(api_key="rzp_test_public")
+        settings.get_password.return_value = "server-secret"
+        settings.get_client.return_value = client
+
+        with patch.object(
+            registration_api,
+            "_get_or_create_current_user_attendee",
+            return_value=frappe._dict(name="BUYER"),
+        ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[registration],
+        ), patch.object(
+            frappe,
+            "get_doc",
+            return_value=settings,
+        ), patch.object(
+            frappe.db,
+            "set_value",
+        ) as set_value, patch.object(
+            frappe.db,
+            "get_value",
+            return_value="Test Event",
+        ):
+            result = create_ticket_payment_order("TEST-BOOKING")
+
+        client.order.create.assert_called_once_with(
+            {
+                "amount": 25025,
+                "currency": "INR",
+                "receipt": "TEST-BOOKING",
+                "payment_capture": 1,
+                "notes": {"booking_reference": "TEST-BOOKING"},
+            }
+        )
+        set_value.assert_called_once_with(
+            "Event Registration",
+            "REG-PENDING",
+            "razorpay_order_id",
+            "order_test",
+            update_modified=False,
+        )
+        self.assertEqual(result["key_id"], "rzp_test_public")
+        self.assertTrue(result["success"])
+        self.assertNotIn("api_secret", result)
+
+    def test_payment_callback_requires_a_valid_signature_and_captured_amount(self):
+        order_id = "order_test"
+        payment_id = "pay_test"
+        secret = "server-secret"
+        signature = hmac.new(
+            secret.encode(),
+            f"{order_id}|{payment_id}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        registration_row = frappe._dict(
+            name="REG-PENDING",
+            attendee="BUYER",
+            registration_status="Pending",
+            payment_status="Pending",
+            razorpay_order_id=order_id,
+            total_amount=125,
+        )
+        client = Mock()
+        client.payment.fetch.return_value = {
+            "order_id": order_id,
+            "amount": 12500,
+            "currency": "INR",
+            "status": "captured",
+        }
+        settings = Mock(api_key="rzp_test_public")
+        settings.get_password.return_value = secret
+        settings.get_client.return_value = client
+        registration = Mock()
+
+        with patch.object(
+            registration_api,
+            "_get_or_create_current_user_attendee",
+            return_value=frappe._dict(name="BUYER"),
+        ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[registration_row],
+        ), patch.object(
+            frappe,
+            "get_doc",
+            side_effect=[settings, registration],
+        ), patch.object(
+            registration_api,
+            "_ensure_registration_qr",
+        ) as ensure_qr:
+            result = verify_ticket_payment(
+                "TEST-BOOKING",
+                order_id,
+                payment_id,
+                signature,
+            )
+
+        self.assertTrue(result["success"])
+        client.payment.fetch.assert_called_once_with(payment_id)
+        self.assertEqual(registration.payment_status, "Paid")
+        self.assertEqual(registration.registration_status, "Confirmed")
+        registration.save.assert_called_once_with(ignore_permissions=True)
+        ensure_qr.assert_called_once_with(registration)
+
+    def test_payment_callback_rejects_an_invalid_signature(self):
+        registration_row = frappe._dict(
+            name="REG-PENDING",
+            attendee="BUYER",
+            registration_status="Pending",
+            payment_status="Pending",
+            razorpay_order_id="order_test",
+            total_amount=125,
+        )
+        settings = Mock(api_key="rzp_test_public")
+        settings.get_password.return_value = "server-secret"
+
+        with patch.object(
+            registration_api,
+            "_get_or_create_current_user_attendee",
+            return_value=frappe._dict(name="BUYER"),
+        ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[registration_row],
+        ), patch.object(
+            frappe,
+            "get_doc",
+            return_value=settings,
+        ), patch.object(
+            settings,
+            "get_client",
+        ) as get_client:
+            with self.assertRaises(frappe.PermissionError):
+                verify_ticket_payment(
+                    "TEST-BOOKING",
+                    "order_test",
+                    "pay_test",
+                    "invalid-signature",
+                )
+
+        get_client.assert_not_called()
 
     def test_only_event_organizers_can_mark_group_paid(self):
         with patch.object(
@@ -395,13 +622,11 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         first.save.assert_called_once_with(ignore_permissions=True)
         second.save.assert_called_once_with(ignore_permissions=True)
 
-    def test_group_details_confirm_pending_tickets_and_expose_qrs(self):
+    def test_group_details_do_not_confirm_unpaid_tickets_or_expose_qrs(self):
         registration_rows = [
             frappe._dict(
                 name="REG-PAID",
                 attendee="ATTENDEE-ONE",
-                booking_person="BOOKER",
-                booking_email="buyer@example.com",
                 event="TEST-EVENT",
                 ticket_type="TEST-TICKET",
                 registration_status="Confirmed",
@@ -414,8 +639,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             frappe._dict(
                 name="REG-PENDING",
                 attendee="ATTENDEE-TWO",
-                booking_person="BOOKER",
-                booking_email="buyer@example.com",
                 event="TEST-EVENT",
                 ticket_type="TEST-TICKET",
                 registration_status="Pending",
@@ -438,8 +661,8 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             registration_api,
             "_get_or_create_current_user_attendee",
             return_value=frappe._dict(
-                name="BOOKER",
-                attendee_email="buyer@example.com",
+                name="ATTENDEE-ONE",
+                attendee_email="one@example.com",
             ),
         ), patch.object(
             frappe,
@@ -466,18 +689,17 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         self.assertEqual(result["payment_status"], "Pending")
         self.assertEqual(
             [ticket["registration_status"] for ticket in result["tickets"]],
-            ["Confirmed", "Confirmed"],
+            ["Confirmed", "Pending"],
         )
         self.assertEqual(
             [ticket["has_qr_code"] for ticket in result["tickets"]],
-            [True, True],
+            [True, False],
         )
 
     def test_group_details_reject_another_users_booking(self):
         registration = frappe._dict(
             name="OTHER-REGISTRATION",
-            booking_person="OTHER-ATTENDEE",
-            booking_email="other@example.com",
+            attendee="OTHER-ATTENDEE",
             registration_status="Confirmed",
         )
         with patch.object(
@@ -500,8 +722,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             frappe._dict(
                 name="REG-PAID-ONE",
                 attendee="ATTENDEE-ONE",
-                booking_person="BOOKER",
-                booking_email="buyer@example.com",
                 event="TEST-EVENT",
                 ticket_type="TEST-TICKET",
                 registration_status="Confirmed",
@@ -514,8 +734,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             frappe._dict(
                 name="REG-PAID-TWO",
                 attendee="ATTENDEE-TWO",
-                booking_person="BOOKER",
-                booking_email="buyer@example.com",
                 event="TEST-EVENT",
                 ticket_type="TEST-TICKET",
                 registration_status="Confirmed",
@@ -536,8 +754,8 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             registration_api,
             "_get_or_create_current_user_attendee",
             return_value=frappe._dict(
-                name="BOOKER",
-                attendee_email="buyer@example.com",
+                name="ATTENDEE-ONE",
+                attendee_email="one@example.com",
             ),
         ), patch.object(
             frappe,
@@ -574,12 +792,10 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
                 update_modified=False,
             )
 
-    def test_single_pending_payment_registration_can_show_its_qr(self):
+    def test_single_pending_payment_registration_does_not_show_its_qr(self):
         registration = frappe._dict(
             name="REG-SINGLE",
             attendee="ATTENDEE-ONE",
-            booking_person="BOOKER",
-            booking_email="buyer@example.com",
             event="TEST-EVENT",
             ticket_type="TEST-TICKET",
             registration_status="Confirmed",
@@ -595,8 +811,8 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             registration_api,
             "_get_or_create_current_user_attendee",
             return_value=frappe._dict(
-                name="BOOKER",
-                attendee_email="buyer@example.com",
+                name="ATTENDEE-ONE",
+                attendee_email="one@example.com",
             ),
         ), patch.object(
             frappe,
@@ -617,15 +833,13 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         self.assertEqual(result["payment_status"], "Pending")
         self.assertEqual(
             result["tickets"][0]["has_qr_code"],
-            True,
+            False,
         )
 
-    def test_existing_single_pending_ticket_is_confirmed_and_gets_a_qr(self):
+    def test_existing_single_pending_ticket_remains_pending_without_a_qr(self):
         registration_row = frappe._dict(
             name="REG-LEGACY-SINGLE",
             attendee="ATTENDEE-ONE",
-            booking_person="BOOKER",
-            booking_email="buyer@example.com",
             event="TEST-EVENT",
             ticket_type="TEST-TICKET",
             registration_status="Pending",
@@ -634,19 +848,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             total_amount=500,
             qr_code_token=None,
         )
-        registration_doc = Mock(
-            registration_status="Confirmed",
-            payment_status="Pending",
-            qr_code_token="generated-single-qr",
-        )
         reference = "TEST-LEGACY-SINGLE"
 
         with patch.object(
             registration_api,
             "_get_or_create_current_user_attendee",
             return_value=frappe._dict(
-                name="BOOKER",
-                attendee_email="buyer@example.com",
+                name="ATTENDEE-ONE",
+                attendee_email="one@example.com",
             ),
         ), patch.object(
             frappe,
@@ -655,7 +864,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_doc",
-            return_value=registration_doc,
         ) as get_doc, patch.object(
             frappe.db,
             "get_value",
@@ -668,19 +876,19 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ):
             result = get_ticket_group_details(reference)
 
-        get_doc.assert_called_once_with("Event Registration", "REG-LEGACY-SINGLE")
-        registration_doc.save.assert_called_once_with(ignore_permissions=True)
-        self.assertEqual(registration_doc.registration_status, "Confirmed")
+        get_doc.assert_not_called()
+        self.assertEqual(
+            result["tickets"][0]["registration_status"],
+            "Pending",
+        )
         self.assertEqual(
             result["tickets"][0]["has_qr_code"],
-            True,
+            False,
         )
 
-    def test_booking_owner_can_view_friend_ticket_without_qr_token(self):
+    def test_user_cannot_view_friend_ticket(self):
         registration = frappe._dict(
             name="FRIEND-REGISTRATION",
-            booking_person="BUYER-ATTENDEE",
-            booking_email="buyer@example.com",
             attendee="FRIEND-ATTENDEE",
             event="TEST-EVENT",
             ticket_type="TEST-TICKET",
@@ -696,9 +904,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             attendee_email="friend@example.com",
             attendee_phone="",
         )
-        file_doc = Mock()
-        file_doc.get_content.return_value = b"png"
-
         with patch.object(
             registration_api,
             "_get_or_create_current_user_attendee",
@@ -709,26 +914,18 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_doc",
-            side_effect=[registration, file_doc],
+            return_value=registration,
         ), patch.object(
             frappe.db,
             "get_value",
-            side_effect=[attendee, "DevCon", "Regular"],
-        ), patch.object(
-            frappe,
-            "get_all",
-            return_value=[frappe._dict(name="TICKET-FILE")],
+            return_value=attendee,
         ):
-            result = get_ticket_details(registration.name)
-
-        self.assertEqual(result["attendee_name"], "Friend")
-        self.assertTrue(result["qr_code_data"].startswith("data:image/png;base64,"))
+            with self.assertRaises(frappe.ValidationError):
+                get_ticket_details(registration.name)
 
     def test_user_cannot_view_another_users_ticket(self):
         registration = frappe._dict(
             name="OTHER-REGISTRATION",
-            booking_person="OTHER-ATTENDEE",
-            booking_email="other@example.com",
             attendee="FRIEND-ATTENDEE",
         )
         with patch.object(
@@ -917,7 +1114,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             "This attendee has already been checked in."
         )
 
-    def test_confirmed_pending_payment_registration_can_check_in(self):
+    def test_unpaid_registration_cannot_check_in(self):
         valid_token = create_signed_qr_token()
         registration = frappe._dict({
             "name": "TEST-REG-PENDING-PAYMENT",
@@ -935,13 +1132,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe.db,
             "get_value",
-            side_effect=[
-                registration.name,
-                frappe._dict(
-                    attendee_name="Test Attendee",
-                    attendee_email="test@example.com"
-                )
-            ]
+            return_value=registration.name,
         ), patch.object(
             frappe,
             "get_doc",
@@ -950,25 +1141,23 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             frappe.db,
             "set_value"
         ):
-            result = check_in_with_qr(valid_token)
+            with self.assertRaises(frappe.ValidationError):
+                check_in_with_qr(valid_token)
 
-        self.assertTrue(result["success"])
-        self.assertEqual(result["payment_status"], "Pending")
-        self.assertEqual(result["registration_status"], "Checked In")
-
-    def test_my_bookings_include_every_attendee_in_authenticated_booking(self):
+    def test_my_bookings_only_include_authenticated_attendees(self):
         registration_rows = [
             frappe._dict(
                 name="BUYER-REGISTRATION",
                 booking_reference="BOOKING-1",
-                booking_email="buyer@example.com",
+                attendee="BUYER-ATTENDEE",
                 attendee_email="buyer@example.com",
+                payment_status="Paid",
                 qr_code_token="buyer-qr",
             ),
             frappe._dict(
                 name="FRIEND-REGISTRATION",
                 booking_reference="BOOKING-1",
-                booking_email="buyer@example.com",
+                attendee="FRIEND-ATTENDEE",
                 attendee_email="friend@example.com",
                 qr_code_token="friend-qr",
             ),
@@ -988,25 +1177,59 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_all",
-            return_value=registration_rows,
+            return_value=[registration_rows[0]],
         ) as get_all, patch(
             "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
-            return_value=registration_rows,
+            return_value=[registration_rows[0]],
         ):
             result = get_my_registrations()
 
         self.assertEqual(
             [row.name for row in result],
-            ["BUYER-REGISTRATION", "FRIEND-REGISTRATION"],
+            ["BUYER-REGISTRATION"],
         )
         self.assertTrue(all(row.has_qr_code for row in result))
         self.assertTrue(
             all("qr_code_token" not in row for row in result)
         )
-        self.assertIn(
-            {"booking_email": "buyer@example.com"},
-            get_all.call_args.kwargs["or_filters"],
+        self.assertEqual(
+            get_all.call_args.kwargs["filters"],
+            {"attendee": ["in", ["BUYER-ATTENDEE"]]},
         )
+
+    def test_my_bookings_hide_qr_for_unpaid_registration(self):
+        registration = frappe._dict(
+            name="PENDING-REGISTRATION",
+            booking_reference="BOOKING-2",
+            attendee="BUYER-ATTENDEE",
+            attendee_email="buyer@example.com",
+            payment_status="Pending",
+            qr_code_token="pending-qr",
+        )
+
+        with patch.object(
+            registration_document,
+            "_get_or_create_current_user_attendee",
+            return_value=frappe._dict(
+                name="BUYER-ATTENDEE",
+                attendee_email="buyer@example.com",
+            ),
+        ), patch.object(
+            frappe.db,
+            "sql",
+            return_value=[frappe._dict(name="BUYER-ATTENDEE")],
+        ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[registration],
+        ), patch(
+            "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
+            return_value=[registration],
+        ):
+            result = get_my_registrations()
+
+        self.assertFalse(result[0].has_qr_code)
+        self.assertNotIn("qr_code_token", result[0])
 
     def test_current_user_attendee_profile_has_no_browser_access_token(self):
         attendee = frappe._dict(
@@ -1032,12 +1255,10 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             },
         )
 
-    def test_booking_owner_can_cancel_friend_ticket(self):
+    def test_user_cannot_cancel_friend_ticket(self):
         registration = frappe._dict(
             name="TEST-CANCEL-REGISTRATION",
             attendee="FRIEND-ATTENDEE",
-            booking_person="BUYER-ATTENDEE",
-            booking_email="buyer@example.com",
             event="TEST-EVENT",
             registration_status="Confirmed",
         )
@@ -1064,18 +1285,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe.db,
             "set_value",
-        ) as set_value:
-            result = cancel_my_registration(registration.name)
-
-        self.assertTrue(result["success"])
-        set_value.assert_called_once()
+        ):
+            with self.assertRaises(frappe.ValidationError):
+                cancel_my_registration(registration.name)
 
     def test_other_user_cannot_cancel_booking(self):
         registration = frappe._dict(
             name="TEST-OTHER-REGISTRATION",
             attendee="OTHER-ATTENDEE",
-            booking_person="OTHER-BOOKER",
-            booking_email="other@example.com",
             event="TEST-EVENT",
             registration_status="Confirmed",
         )
@@ -1103,8 +1320,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         registration = frappe._dict(
             name="TEST-LEGACY-REGISTRATION",
             attendee="BUYER-ATTENDEE",
-            booking_person=None,
-            booking_email=None,
             event="TEST-EVENT",
             registration_status="Confirmed",
         )

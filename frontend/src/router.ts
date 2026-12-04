@@ -14,11 +14,11 @@ export const router = createRouter({
       component: () => import('./pages/Register.vue')
     },
     {
-      path: '/events',
+      path: '/events', 
       component: () => import('./pages/Home.vue')
     },
     {
-      path: '/event/:name',
+      path: '/event/:name',   
       component: () => import('./pages/EventDetails.vue')
     },
     {
@@ -27,7 +27,7 @@ export const router = createRouter({
     },
     {
       path: '/ticket/:name',
-      component: () => import('./pages/Ticket.vue')
+      component: () => import('./pages/Ticket.vue') 
     },
     {
       path: '/booking/:reference',
@@ -65,7 +65,8 @@ router.beforeEach(async (to) => {
   }
 
   const loggedInUser = await createResource({
-    url: 'event_management.event_management.doctype.event_attendee.api.get_session_user'
+    url: 'event_management.event_management.doctype.event_attendee.api.get_session_user',
+    method: 'GET' 
   }).fetch() as string
 
   if (loggedInUser === 'Guest') {

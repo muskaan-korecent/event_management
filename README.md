@@ -16,7 +16,7 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 
 ### Attendee side
 
-**Register** – attendees start by entering their name, email and phone number.
+**Register** – attendees sign in or create a public Frappe account before booking.
 
  <img width="1550" height="930" alt="image" src="https://github.com/user-attachments/assets/058b75d9-e392-4d29-9a2f-ac133f6c8538" />
 
@@ -143,13 +143,15 @@ A child table inside Event Registration. It holds the add-ons the attendee picke
 
 ## Frontend Pages
 
-The Vue app is served under `/event_management`.
+During development, the Vue app is served by Vite and proxies API, login, and asset requests to Frappe. From `apps/event_management/frontend`, run `npm run dev` and open the Vite URL with the `/event_management` path (for this bench: `http://site16.localhost:8081/event_management/register`).
+
+The app is not served from Frappe's `www` directory.
 
 ### Attendee pages
 
 | Page | Route | What it's for |
 |---|---|---|
-| Register | `/event_management/register` | Enter name, email and phone number |
+| Register | `/event_management/register` | Sign in or create a public Frappe account |
 | Events | `/event_management/events` | Browse published events |
 | Event Details | `/event_management/event/:name` | See event info, tickets and add-ons |
 | Book a Ticket | `/event_management/book-ticket/:name` | Choose a ticket and add-ons, then register |
@@ -164,7 +166,7 @@ The Vue app is served under `/event_management`.
 | Check-in Report | `/event_management/checkin-report` | Attendance details and CSV export |
 | Gate Scanner | `/event_management/gate-scanner` | Scan QR tickets or check people in manually |
 
-The dashboard and check-in report need a Frappe login, and the dashboard only shows events assigned to the logged-in organizer.
+The dashboard and check-in report need a Frappe login. Organizers see events assigned to them; System Managers and the Administrator account can see all events.
 
 ## Gate Scanner
 

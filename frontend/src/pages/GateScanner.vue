@@ -14,7 +14,7 @@ import {
   Tooltip,
   createResource
 } from 'frappe-ui'
-import { Html5Qrcode } from 'html5-qrcode'
+import { Html5Qrcode } from 'html5-qrcode' 
 
 interface AttendeeDetails {
   success: boolean
@@ -35,23 +35,23 @@ const message = ref('Click Start Camera to scan tickets.')
 const messageType = ref('info')
 const attendee = ref<AttendeeDetails | null>(null)
 const manualSearchText = ref('')
-const manualSearchLoading = ref(false)
+const manualSearchLoading = ref(false) 
 const manualCheckLoading = ref('')
 const manualResults = ref<any[]>([])
 const manualSearchPerformed = ref(false)
 
-const breadcrumbs = [
+const breadcrumbs = [   
   { label: 'Events', route: '/events' },
   { label: 'Check-in' }
 ]
 
 const messageTheme = computed(() => {
   if (messageType.value === 'success') return 'green'
-  if (messageType.value === 'error') return 'red'
+  if (messageType.value === 'error') return 'red' 
   return 'blue'
 })
 
-let scanner: Html5Qrcode | null = null
+let scanner: Html5Qrcode | null = null 
 
 const checkIn = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.check_in_with_qr',
@@ -103,7 +103,7 @@ const searchAttendees = createResource({
 const manualCheckIn = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.manual_checkin',
 
-  makeParams(params: { registration_name: string }) {
+  makeParams(params: { registration_name: string }) { 
     return params
   },
 
@@ -136,7 +136,7 @@ async function handleScan(decodedText: string) {
 }
 
 async function handleManualSearch() {
-  const searchText = manualSearchText.value.trim()
+  const searchText = manualSearchText.value.trim()  
   if (searchText.length < 2) {
     manualResults.value = []
     manualSearchPerformed.value = false
@@ -216,49 +216,49 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="min-h-screen bg-surface-gray-1 px-3 py-6 sm:px-4 sm:py-8">
-    <div class="mx-auto max-w-2xl space-y-4">
+  <main class="gate-scanner-page">
+    <div class="gate-scanner-content">
       <Breadcrumbs :items="breadcrumbs" />
 
-      <div class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-md">
+      <div class="gate-scanner-layout">
         <!-- Header -->
-        <header class="relative isolate overflow-hidden bg-gradient-to-br from-surface-gray-9 via-surface-gray-8 to-surface-gray-7 p-8 text-white">
-          <div class="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full border border-white/10 shadow-[0_0_0_28px_rgba(255,255,255,0.03),0_0_0_58px_rgba(255,255,255,0.02)]"></div>
-          <div class="pointer-events-none absolute -bottom-28 left-1/3 size-60 rounded-full bg-white/5 blur-3xl"></div>
+        <header class="gate-scanner-header">
+          <div></div>
+          <div></div>
 
-          <div class="relative flex items-start gap-4">
-            <span class="grid size-12 shrink-0 place-items-center rounded-full bg-white/10 text-white ring-4 ring-white/10">
-              <Icon icon="lucide-scan-line" class="size-6" />
+          <div>
+            <span>
+              <Icon icon="lucide-scan-line" />
             </span>
             <div>
-              <p class="text-xs font-semibold uppercase tracking-[0.25em] text-white/60">
+              <p>
                 Event Management
               </p>
-              <h1 class="mt-2 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+              <h1>
                 Gate Check-in Scanner
               </h1>
-              <p class="mt-2 text-sm text-white/70">
+              <p>
                 Scan attendee QR tickets to verify and check them in.
               </p>
             </div>
           </div>
         </header>
 
-        <section class="space-y-6 p-4 sm:p-8">
+        <section class="gate-scanner-grid">
           <!-- MANUAL CHECK-IN -->
-          <div class="space-y-4 rounded-5 border border-outline-gray-1 bg-surface-gray-1 p-4 sm:p-5">
-            <div class="flex items-start gap-3">
-              <span class="grid size-10 shrink-0 place-items-center rounded-5 bg-surface-blue-2 text-ink-blue-7">
-                <Icon icon="lucide-user-search" class="size-5" />
+          <div class="gate-scanner-panel gate-scanner-manual">
+            <div class="gate-scanner-panel-heading">
+              <span>
+                <Icon icon="lucide-user-search" />
               </span>
               <div>
-                <h2 class="text-lg font-semibold text-ink-gray-9">Manual Check-in</h2>
-                <p class="mt-0.5 text-sm text-ink-gray-6">Search by attendee name or email.</p>
+                <h2>Manual Check-in</h2>
+                <p>Search by attendee name or email.</p>
               </div>
             </div>
 
-            <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="handleManualSearch">
-              <div class="min-w-0 flex-1">
+            <form class="gate-scanner-search" @submit.prevent="handleManualSearch">
+              <div>
                 <TextInput
                   v-model="manualSearchText"
                   type="search"
@@ -271,40 +271,53 @@ onBeforeUnmount(() => {
                 label="Search"
                 icon-left="lucide-search"
                 variant="solid"
-                theme="blue"
+                theme="gray"
                 :loading="manualSearchLoading"
                 :disabled="manualSearchLoading || manualSearchText.trim().length < 2"
               />
             </form>
 
-            <div v-if="manualResults.length" class="space-y-2">
+            <div v-if="manualResults.length" class="gate-scanner-results">
               <div
                 v-for="registration in manualResults"
                 :key="registration.name"
-                class="flex flex-col gap-3 rounded-5 border border-outline-gray-1 bg-surface-base p-4 transition-shadow hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
+                class="gate-scanner-result"
               >
-                <div class="flex min-w-0 items-center gap-3">
-                  <Avatar :label="registration.attendee_name || '?'" size="xl" shape="circle" />
-                  <div class="min-w-0">
-                    <p class="break-words font-semibold text-ink-gray-9">
+                <div>
+                  <Avatar
+                    :label="registration.attendee_name || '?'"
+                    size="xl"
+                    shape="circle"
+                    class="!bg-blue-400/10 !text-blue-300"
+                  />
+                  <div>
+                    <p>
                       {{ registration.attendee_name || 'Unknown attendee' }}
                     </p>
-                    <p class="break-all text-sm text-ink-gray-6">
+                    <p>
                       {{ registration.attendee_email || '-' }}
                     </p>
-                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                    <div>
                       <Badge
                         :label="registration.registration_status"
                         :theme="statusTheme(registration.registration_status)"
                         variant="subtle"
+                        :class="{
+                          '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300': statusTheme(registration.registration_status) === 'green',
+                          '!border !border-red-400/15 !bg-red-400/[0.08] !text-red-300': statusTheme(registration.registration_status) === 'red',
+                          '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300': statusTheme(registration.registration_status) === 'amber',
+                        }"
                       />
                       <Badge
                         :label="registration.payment_status"
                         :theme="registration.payment_status === 'Paid' ? 'green' : 'amber'"
                         variant="subtle"
+                        :class="registration.payment_status === 'Paid'
+                          ? '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300'
+                          : '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300'"
                       />
                       <Tooltip text="Registration ID">
-                        <span class="font-mono text-xs text-ink-gray-5">{{ registration.name }}</span>
+                        <span>{{ registration.name }}</span>
                       </Tooltip>
                     </div>
                   </div>
@@ -324,31 +337,31 @@ onBeforeUnmount(() => {
 
             <div
               v-else-if="manualSearchLoading"
-              class="flex items-center justify-center gap-2 py-3"
+              class="gate-scanner-search-state"
             >
-              <Spinner class="size-4" />
+              <Spinner />
               <LoadingText text="Searching..." />
             </div>
 
             <div
               v-else-if="manualSearchPerformed"
-              class="flex flex-col items-center gap-2 rounded-5 border border-dashed border-outline-gray-2 bg-surface-base p-6 text-center"
+              class="gate-scanner-search-state"
             >
-              <Icon icon="lucide-user-x" class="size-8 text-ink-gray-4" />
-              <p class="text-sm text-ink-gray-6">No matching attendees found.</p>
+              <Icon icon="lucide-user-x" />
+              <p>No matching attendees found.</p>
             </div>
           </div>
 
           <Divider />
 
           <!-- QR SCANNER -->
-          <div class="space-y-4">
-            <div class="flex flex-wrap justify-center gap-3">
+          <div class="gate-scanner-panel gate-scanner-camera">
+            <div class="gate-scanner-controls">
               <Button
                 label="Start Camera"
                 icon-left="lucide-camera"
                 variant="solid"
-                theme="blue"
+                theme="gray"
                 :disabled="cameraStarted || loading"
                 :loading="loading"
                 @click="startCamera"
@@ -358,106 +371,117 @@ onBeforeUnmount(() => {
                 icon-left="lucide-camera-off"
                 variant="subtle"
                 :disabled="!cameraStarted"
-                @click="stopCamera"
+                @click="stopCamera" 
               />
             </div>
 
-            <div class="mx-auto w-full max-w-md overflow-hidden rounded-6 border border-outline-gray-2 bg-surface-gray-2">
-              <div id="qr-reader" class="w-full"></div>
+            <div class="gate-scanner-preview">
+              <div id="qr-reader"></div> 
               <div
-                v-if="!cameraStarted"
-                class="flex flex-col items-center gap-2 p-8 text-center"
-              >
-                <Icon icon="lucide-qr-code" class="size-10 text-ink-gray-4" />
-                <p class="text-sm text-ink-gray-5">Camera preview appears here</p>
+                v-if="!cameraStarted" 
+                class="gate-scanner-placeholder"
+              >  
+                <Icon icon="lucide-qr-code" />
+                <p>Camera preview appears here</p>
               </div>
             </div>
           </div>
 
           <!-- Status message -->
-          <Alert :title="message" :theme="messageTheme" />
+          <Alert
+            :class="[
+              'gate-scanner-message',
+              `gate-scanner-message-${messageType}`,
+            ]"
+            :title="message"
+            :theme="messageTheme"
+          />
 
           <!-- Attendee details -->
           <div
             v-if="attendee"
-            class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-sm"
+            class="gate-scanner-panel gate-scanner-attendee"
           >
-            <div
-              class="flex items-center gap-4 p-5"
-              :class="attendee.success ? 'bg-surface-green-1' : 'bg-surface-amber-1'"
-            >
-              <span
-                class="grid size-11 shrink-0 place-items-center rounded-full text-white"
-                :class="attendee.success ? 'bg-surface-green-5' : 'bg-surface-amber-5'"
-              >
-                <Icon :icon="attendee.success ? 'lucide-check' : 'lucide-alert-triangle'" class="size-5" />
+            <div class="gate-scanner-attendee-header">
+              <span>
+                <Icon :icon="attendee.success ? 'lucide-check' : 'lucide-alert-triangle'" />
               </span>
-              <div class="min-w-0">
-                <h2
-                  class="text-lg font-semibold"
-                  :class="attendee.success ? 'text-ink-green-8' : 'text-ink-amber-8'"
-                >
+              <div>
+                <h2>
                   {{ attendee.success ? 'Check-in Successful' : 'Already Checked In' }}
                 </h2>
-                <p class="text-sm text-ink-gray-6">{{ attendee.message }}</p>
+                <p>{{ attendee.message }}</p>
               </div>
             </div>
 
-            <Divider />
+            <Divider />  
 
-            <div class="p-5">
-              <div class="mb-4 flex items-center gap-3">
-                <Avatar :label="attendee.attendee_name" size="2xl" shape="circle" />
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold uppercase tracking-wide text-ink-gray-5">
+            <div class="gate-scanner-attendee-details">
+              <div>
+                <Avatar
+                  :label="attendee.attendee_name"
+                  size="2xl"
+                  shape="circle"
+                  class="!bg-blue-400/10 !text-blue-300"
+                />
+                <div>
+                  <p>
                     Attendee Details
                   </p>
-                  <p class="break-words text-lg font-semibold text-ink-gray-9">
+                  <p>
                     {{ attendee.attendee_name }}
                   </p>
                 </div>
               </div>
 
-              <dl class="divide-y divide-outline-gray-1">
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Email Address</dt>
-                  <dd class="break-all text-sm font-semibold text-ink-gray-9 sm:text-right">{{ attendee.attendee_email }}</dd>
+              <dl class="gate-scanner-details-grid">
+                <div>
+                  <dt>Email Address</dt>
+                  <dd>{{ attendee.attendee_email }}</dd>
                 </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Registration ID</dt>
-                  <dd class="break-all font-mono text-sm font-semibold text-ink-gray-9 sm:text-right">{{ attendee.registration_id }}</dd>
+                <div>
+                  <dt>Registration ID</dt>
+                  <dd>{{ attendee.registration_id }}</dd>
                 </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Event</dt>
-                  <dd class="break-words text-sm font-semibold text-ink-gray-9 sm:text-right">{{ attendee.event }}</dd>
+                <div>
+                  <dt>Event</dt>
+                  <dd>{{ attendee.event }}</dd>
                 </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Ticket Type</dt>
-                  <dd class="text-sm font-semibold text-ink-gray-9 sm:text-right">{{ attendee.ticket_type }}</dd>
-                </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Payment Status</dt>
-                  <dd>
-                    <Badge
+                <div>
+                  <dt>Ticket Type</dt>
+                  <dd>{{ attendee.ticket_type }}</dd>
+                </div> 
+                <div>
+                  <dt>Payment Status</dt>
+                  <dd> 
+                    <Badge 
                       :label="attendee.payment_status"
                       :theme="attendee.payment_status === 'Paid' ? 'green' : 'amber'"
                       variant="subtle"
+                      :class="attendee.payment_status === 'Paid'
+                        ? '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300'
+                        : '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300'"
                     />
                   </dd>
                 </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Registration Status</dt>
+                <div>
+                  <dt>Registration Status</dt>
                   <dd>
                     <Badge
                       :label="attendee.registration_status"
                       :theme="statusTheme(attendee.registration_status)"
                       variant="subtle"
+                      :class="{
+                        '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300': statusTheme(attendee.registration_status) === 'green',
+                        '!border !border-red-400/15 !bg-red-400/[0.08] !text-red-300': statusTheme(attendee.registration_status) === 'red',
+                        '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300': statusTheme(attendee.registration_status) === 'amber',
+                      }"
                     />
-                  </dd>
+                  </dd>  
                 </div>
-                <div class="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt class="text-sm text-ink-gray-5">Check-in Time</dt>
-                  <dd class="text-sm font-semibold text-ink-gray-9 sm:text-right">
+                <div>
+                  <dt>Check-in Time</dt>
+                  <dd>
                     {{ attendee.checkin_time
                       ? new Date(attendee.checkin_time).toLocaleString()
                       : 'Not available' }}

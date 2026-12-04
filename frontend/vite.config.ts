@@ -3,9 +3,17 @@ import vue from '@vitejs/plugin-vue'
 import frappeui from 'frappe-ui/vite'
 
 export default defineConfig({
-  // `frontendRoute` is where the site serves the app. The plugin proxies the
-  // bench while you develop, and builds into the app's public and www folders.
-  plugins: [frappeui({ frontendRoute: '/event_management' }), vue()],
+  // Keep the Vue app on Vite and proxy Frappe endpoints during development.
+  plugins: [
+    frappeui({
+      frappeProxy: {
+        source: '^/(desk|app|login|api|assets|files|private|website_script\\.js)',
+      },
+      jinjaBootData: false,
+      buildConfig: false,
+    }),
+    vue(),
+  ],
   optimizeDeps: {
     exclude: ['frappe-ui/charts'],
   },

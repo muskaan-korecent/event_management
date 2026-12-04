@@ -15,6 +15,16 @@ class Managedevent(Document):
     pass
 
 
+def _get_organizer_event_filters():
+    if (
+        frappe.session.user == "Administrator"
+        or "System Manager" in frappe.get_roles()
+    ):
+        return {}
+
+    return {"organizer": frappe.session.user}
+
+
 @frappe.whitelist(allow_guest=True)
 def get_published_events():
     events = frappe.get_all(
@@ -169,12 +179,9 @@ def get_organizer_dashboard():
     if frappe.session.user == "Guest":
         frappe.throw("Please log in to view the organizer dashboard.")
 
-    current_user = frappe.session.user
-
-  
     events = frappe.get_all(
         "Managed event",
-        filters={"organizer": current_user},
+        filters=_get_organizer_event_filters(),
         fields=["name", "event_title", "event_status"],
     )
 
@@ -191,7 +198,7 @@ def get_organizer_dashboard():
             "recent_registrations": [],
         }
 
-    # Get registrations only for this organizer's events
+    # Get registrations only for the events visible to this user.
     registrations = frappe.get_all(
         "Event Registration",
         filters={"event": ["in", event_names]},
@@ -259,12 +266,10 @@ def get_organizer_checkin_report(event=None):
     if frappe.session.user == "Guest":
         frappe.throw("Please log in to view the check-in report.")
 
-    current_user = frappe.session.user
-
-    # Get events belonging to the logged-in organizer
+    # Get events visible to the logged-in user.
     events = frappe.get_all(
         "Managed event",
-        filters={"organizer": current_user},
+        filters=_get_organizer_event_filters(),
         fields=["name", "event_title"],
         order_by="creation desc",
     )
@@ -289,7 +294,7 @@ def get_organizer_checkin_report(event=None):
     if event:
         filters["event"] = event
 
-    # Get registrations for the organizer's events
+    # Get registrations for the visible events.
     registrations = frappe.get_all(
         "Event Registration",
         filters=filters,

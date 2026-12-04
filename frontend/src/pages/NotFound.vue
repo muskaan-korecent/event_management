@@ -4,13 +4,13 @@ import { Button } from 'frappe-ui'
 
 <template>
   <div
-    class="flex flex-col items-center justify-center gap-3 py-24 text-center"
+    class="page-not-found-view"
   >
-    <div class="rounded-full bg-surface-gray-2 p-3 text-ink-gray-5">
-      <span class="lucide-map-pin-off size-6" aria-hidden="true" />
+    <div>
+      <span aria-hidden="true" />
     </div>
-    <p class="text-base text-ink-gray-7">Page not found</p>
-    <p class="text-sm text-ink-gray-5">There's nothing at this address.</p>
-    <Button class="mt-2" icon-left="lucide-house" label="Go home" route="/" />
+    <p>Page not found</p>
+    <p>There's nothing at this address.</p>
+    <Button icon-left="lucide-house" label="Go home" route="/" />
   </div>
 </template>

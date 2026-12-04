@@ -67,19 +67,33 @@ function downloadTicket() {
 </script>
 
 <template>
-  <main class="min-h-screen bg-surface-gray-1 px-3 py-6 sm:px-4 sm:py-12">
-    <div class="mx-auto max-w-2xl">
+  <div>
+    <header class="ticket-page-header">
+      <div>
+        <span>
+          <Icon icon="lucide-calendar-days" />
+        </span>
+        <div>
+          <p>
+            Event Management
+          </p>
+          <p>Attendee portal</p>
+        </div>
+      </div>
+    </header>
+
+    <main class="ticket-page-main">
       <!-- Loading -->
       <div
         v-if="registration.loading"
-        class="rounded-6 border border-outline-gray-1 bg-surface-base p-10 text-center shadow-sm"
         role="status"
         aria-busy="true"
+        class="ticket-loading"
       >
-        <span class="mx-auto grid size-12 place-items-center rounded-full bg-surface-blue-1 text-ink-blue-7">
-          <span class="size-6 animate-spin rounded-full border-2 border-outline-gray-2 border-t-ink-blue-6"></span>
+        <span>
+          <span></span>
         </span>
-        <p class="mt-4 text-sm font-medium text-ink-gray-7">Loading your ticket...</p>
+        <p>Loading your ticket...</p>
       </div>
 
       <!-- Error -->
@@ -103,78 +117,73 @@ function downloadTicket() {
       <!-- Ticket -->
       <article
         v-else-if="data"
-        class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base shadow-md"
+        class="ticket-card"
       >
         <!-- Header -->
-        <header class="relative isolate overflow-hidden bg-gradient-to-br from-surface-gray-9 via-surface-gray-8 to-surface-gray-7 px-6 py-9 text-white sm:px-10 sm:py-11">
-          <div class="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full border border-white/10 shadow-[0_0_0_28px_rgba(255,255,255,0.03),0_0_0_58px_rgba(255,255,255,0.02)]"></div>
-          <div class="pointer-events-none absolute -bottom-28 left-1/3 size-60 rounded-full bg-white/5 blur-3xl"></div>
-
-          <div class="relative">
-            <p class="text-xs font-semibold uppercase tracking-[0.25em] text-white/60">
-              Event Management
-            </p>
-            <span class="mt-6 grid size-12 place-items-center rounded-full bg-white/10 text-white ring-4 ring-white/10">
-              <Icon icon="lucide-ticket" class="size-6" />
+        <header class="ticket-card-header">
+          <div>
+            <span>
+              <Icon icon="lucide-ticket" />
             </span>
-            <h1 class="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              Your Event Pass
-            </h1>
-            <p class="mt-2 text-sm text-white/70">Your experience starts here.</p>
+            <div>
+              <Badge label="Your event pass" theme="blue" variant="subtle" />
+              <h1>
+                Your Event Pass
+              </h1>
+              <p>Your ticket and entry details.</p>
+            </div>
           </div>
         </header>
 
         <!-- Body -->
-        <section class="px-6 py-8 sm:px-10">
+        <section class="ticket-card-body">
           <!-- Status row -->
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-xs font-semibold uppercase tracking-[0.15em] text-ink-gray-5">
+          <div class="ticket-status">
+            <span>
               Admission ticket
             </span>
             <Badge :label="data.registration_status" :theme="statusTheme" variant="subtle" size="lg" />
           </div>
 
           <!-- Event -->
-          <div class="my-7 rounded-5 border border-outline-blue-1 bg-surface-blue-1 px-5 py-4">
-            <p class="text-xs font-semibold uppercase tracking-[0.15em] text-ink-blue-6">Event</p>
-            <h2 class="mt-1 text-2xl font-semibold text-ink-gray-9">{{ data.event }}</h2>
+          <div class="ticket-event">
+            <p>Event</p>
+            <h2>{{ data.event }}</h2>
           </div>
 
           <!-- Details -->
-          <dl class="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
-            <div v-for="item in details" :key="item.label" class="flex min-w-0 items-start gap-3">
-              <span class="grid size-9 shrink-0 place-items-center rounded-5 bg-surface-gray-2 text-ink-gray-6">
-                <Icon :icon="item.icon" class="size-4" />
+          <dl class="ticket-details">
+            <div v-for="item in details" :key="item.label">
+              <span>
+                <Icon :icon="item.icon" />
               </span>
-              <div class="min-w-0">
-                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-gray-5">
+              <div>
+                <dt>
                   {{ item.label }}
                 </dt>
-                <dd class="mt-0.5 break-words text-sm font-semibold text-ink-gray-9">
+                <dd>
                   {{ item.value }}
                 </dd>
               </div>
             </div>
           </dl>
 
-          <div class="my-8 border-t-2 border-dashed border-outline-gray-2"></div>
-
           <!-- QR -->
-          <section class="text-center">
+          <section class="ticket-qr">
             <template v-if="hasQrCode">
-              <h3 class="text-xl font-semibold text-ink-gray-9">Your Entry QR Code</h3>
+              <h3>Your Entry QR Code</h3>
 
-              <p v-if="isConfirmed" class="mt-2 text-sm text-ink-gray-6">
+              <p v-if="isConfirmed">
                 Present this QR code at the event entrance.
               </p>
-              <div v-else-if="isCancelled" class="mt-3 text-left">
+              <div v-else-if="isCancelled">
                 <Alert
                   title="Registration cancelled"
                   description="Its QR code will not be accepted for entry."
                   theme="red"
                 />
               </div>
-              <div v-else class="mt-3 text-left">
+              <div v-else>
                 <Alert
                   title="Entry subject to approval"
                   description="This QR code is displayed regardless of status. Entry is subject to registration approval."
@@ -184,12 +193,11 @@ function downloadTicket() {
 
               <div
                 v-if="qrImage"
-                class="mx-auto mt-5 inline-flex rounded-6 border border-outline-gray-2 bg-white p-4 shadow-sm"
               >
-                <img :src="qrImage" alt="Event entry QR code" class="size-52 object-contain" />
+                <img :src="qrImage" alt="Event entry QR code" />
               </div>
 
-              <div v-else class="mt-3 text-left">
+              <div v-else>
                 <Alert
                   title="QR code not available"
                   description="Please contact the organizer."
@@ -197,22 +205,21 @@ function downloadTicket() {
                 />
               </div>
 
-              <p class="mt-4 flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-ink-gray-5">
-                <Icon icon="lucide-shield-check" class="size-4 text-ink-green-6" />
+              <p>
+                <Icon icon="lucide-shield-check" />
                 Keep this ticket safe
               </p>
             </template>
 
             <template v-else>
-              <span class="mx-auto grid size-14 place-items-center rounded-full bg-surface-amber-2 text-ink-amber-7">
-                <Icon icon="lucide-clock-3" class="size-7" />
+              <span>
+                <Icon icon="lucide-clock-3" />
               </span>
-              <h3 class="mt-4 text-xl font-semibold text-ink-gray-9">QR Code Unavailable</h3>
-              <p class="mt-2 text-sm text-ink-gray-6">
+              <h3>QR Code Unavailable</h3>
+              <p>
                 The QR image could not be loaded. Refresh this page or contact the event organizer.
               </p>
               <Button
-                class="mt-5"
                 label="Refresh ticket status"
                 icon-left="lucide-refresh-cw"
                 variant="outline"
@@ -223,17 +230,16 @@ function downloadTicket() {
           </section>
 
           <!-- Footer -->
-          <div class="mt-8 border-t-2 border-dashed border-outline-gray-2 pt-6 text-center">
-            <p class="text-xs font-semibold uppercase tracking-wide text-ink-gray-5">Registration ID</p>
-            <p class="mt-1 break-all font-mono text-sm font-semibold text-ink-gray-9">{{ data.name }}</p>
-            <p class="mt-4 text-xs text-ink-gray-5">
+          <div class="ticket-footer">
+            <p>Registration ID</p>
+            <p>{{ data.name }}</p>
+            <p>
               Thank you for registering. We look forward to seeing you!
             </p>
           </div>
 
           <Button
             v-if="qrImage"
-            class="mt-6 w-full print:hidden"
             label="Download / Print Ticket"
             icon-left="lucide-download"
             variant="solid"
@@ -244,9 +250,293 @@ function downloadTicket() {
         </section>
       </article>
 
-      <p class="mt-5 text-center text-xs text-ink-gray-5 print:hidden">
+      <p class="ticket-footer-note">
         Please keep your ticket ready when arriving at the event.
       </p>
-    </div>
-  </main>
+    </main>
+  </div>
 </template>
+
+<style scoped>
+.ticket-page-header {
+  border-bottom: 1px solid var(--event-border, #e5e7eb);
+  background: #fff;
+}
+
+.ticket-page-header > div {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ticket-page-header > div > span {
+  display: flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.625rem;
+  background: var(--event-brand, #2563eb);
+  color: #fff;
+}
+
+.ticket-page-header p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.ticket-page-header p:first-child {
+  color: #111827;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.ticket-page-header p:last-child {
+  color: #6b7280;
+  font-size: 0.75rem;
+}
+
+.ticket-page-main {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+}
+
+.ticket-card {
+  width: 100%;
+  max-width: 760px;
+  overflow: hidden;
+  border: 1px solid var(--event-border, #e5e7eb);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 36px rgb(15 23 42 / 8%);
+}
+
+.ticket-card-header {
+  border: 0;
+  background: #0f172a;
+  color: #fff;
+  padding: 1.5rem;
+}
+
+.ticket-card-header > div {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.ticket-card-header > div > span {
+  display: flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  background: var(--event-brand, #2563eb);
+  color: #fff;
+  font-size: 1.25rem;
+}
+
+.ticket-card-header h1 {
+  margin: 0.375rem 0 0.25rem;
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.ticket-card-header p {
+  margin: 0;
+  color: #cbd5e1;
+}
+
+.ticket-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem;
+}
+
+.ticket-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 1rem;
+  color: #6b7280;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ticket-event {
+  border-left: 4px solid var(--event-brand, #2563eb);
+  border-radius: 0.5rem;
+  background: #eff6ff;
+  padding: 1rem 1.25rem;
+}
+
+.ticket-event p {
+  margin: 0 0 0.25rem;
+  color: #6b7280;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ticket-event h2 {
+  margin: 0;
+  color: #111827;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.ticket-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.ticket-details > div {
+  min-width: 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.625rem;
+  background: #f7f8fa;
+  padding: 0.875rem;
+}
+
+.ticket-details > div > span {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+  border-radius: 0.5rem;
+  background: #eff6ff;
+  color: var(--event-brand, #2563eb);
+}
+
+.ticket-details dt {
+  color: #6b7280;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ticket-details dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+  color: #111827;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.ticket-qr {
+  border: 1px solid #e5e7eb;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.ticket-qr h3 {
+  margin: 0;
+  color: #111827;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.ticket-qr p {
+  color: #6b7280;
+  font-size: 0.875rem;
+}
+
+.ticket-qr > div > img {
+  width: 220px;
+  height: 220px;
+  display: block;
+  margin: 1rem auto;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  background: #fff;
+  padding: 0.5rem;
+}
+
+.ticket-footer {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 1rem;
+}
+
+.ticket-footer p {
+  margin: 0.25rem 0;
+  color: #6b7280;
+  font-size: 0.8125rem;
+}
+
+.ticket-footer p:nth-child(2) {
+  color: #111827;
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.ticket-footer-note {
+  color: #6b7280;
+  text-align: center;
+  font-size: 0.8125rem;
+}
+
+.ticket-loading {
+  display: flex;
+  min-height: 12rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  color: #6b7280;
+}
+
+.ticket-loading > span {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  border: 3px solid #dbeafe;
+  border-top-color: var(--event-brand, #2563eb);
+  border-radius: 50%;
+  animation: ticket-spin 0.8s linear infinite;
+}
+
+@keyframes ticket-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .ticket-card-header,
+  .ticket-card-body {
+    padding: 1.125rem;
+  }
+
+  .ticket-details {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  :global(.app-shell > button:last-child),
+  .ticket-page-header,
+  .ticket-footer-note,
+  .ticket-card-body > button {
+    display: none !important;
+  }
+
+  .ticket-card {
+    max-width: none;
+    border: 0;
+    box-shadow: none;
+  }
+}
+</style>

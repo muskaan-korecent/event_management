@@ -7,6 +7,7 @@ from unittest.mock import patch
 from frappe.tests import IntegrationTestCase
 
 from event_management.event_management.doctype.managed_event.managed_event import (
+	_get_organizer_event_filters,
 	get_public_event_booking_options,
 )
 
@@ -24,6 +25,33 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 	Integration tests for Managedevent.
 	Use this class for testing interactions between multiple components.
 	"""
+
+	def test_organizer_event_filters_are_scoped_to_current_user(self):
+		with patch.object(
+			frappe,
+			"session",
+			frappe._dict(user="organizer@example.com"),
+		), patch.object(frappe, "get_roles", return_value=["Event Organizer"]):
+			self.assertEqual(
+				_get_organizer_event_filters(),
+				{"organizer": "organizer@example.com"},
+			)
+
+	def test_system_manager_event_filters_include_all_events(self):
+		with patch.object(
+			frappe,
+			"session",
+			frappe._dict(user="admin@example.com"),
+		), patch.object(frappe, "get_roles", return_value=["System Manager"]):
+			self.assertEqual(_get_organizer_event_filters(), {})
+
+	def test_administrator_event_filters_include_all_events(self):
+		with patch.object(
+			frappe,
+			"session",
+			frappe._dict(user="Administrator"),
+		), patch.object(frappe, "get_roles", return_value=[]):
+			self.assertEqual(_get_organizer_event_filters(), {})
 
 	def test_public_booking_options_calculate_ticket_availability(self):
 		ticket = frappe._dict(
