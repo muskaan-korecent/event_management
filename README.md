@@ -1,16 +1,15 @@
-
 ## Demo Video
 
-A quick walkthrough of the full flow: registering, booking a ticket, and checking in at the gate.
+A quick walkthrough of the full flow: registering, booking tickets (for one or more people), paying with Razorpay, and checking in at the gate.
 
 https://drive.google.com/drive/folders/1NVNF2BSqogLJcGEDy_G8cj33YwppSO-z?usp=drive_link
 
 
 # Event Management Platform
 
-A simple event booking app I built on **Frappe Framework v16** with a **Vue 3** frontend.
+A simple event booking app I built on **Frappe Framework v16** with a **Vue 3** frontend (using **Frappe UI**) and **Razorpay** for online payments.
 
-Organizers set up events, ticket types and add-ons, then keep an eye on registrations and revenue. Attendees browse events, book tickets and get a QR ticket. Gate staff scan those QR codes at the door to check people in.
+Organizers set up events, ticket types and add-ons, then keep an eye on registrations and revenue. Attendees browse events, book tickets for themselves or a group, pay online and get QR tickets. Gate staff scan those QR codes at the door to check people in.
 
 ## Screenshots
 
@@ -31,7 +30,7 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 <img width="896" height="1359" alt="image" src="https://github.com/user-attachments/assets/95b3e9b3-adc8-424a-aceb-1bc345914331" />
 
 
-**Book a Ticket** – pick a ticket, tick any add-ons, and see the order total update as you go.
+**Book a Ticket** – pick a ticket, choose how many people you're booking for, tick any add-ons, and see the order total update as you go. *(Screenshot to be refreshed with the multi-person form.)*
 
 <img width="1096" height="1092" alt="image" src="https://github.com/user-attachments/assets/2a9070bc-2674-4576-b7a5-1875af4c2494" />
 
@@ -41,7 +40,7 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 <img width="1065" height="1120" alt="image" src="https://github.com/user-attachments/assets/ab4a9b78-4852-4012-98cd-ab71488609d7" />
 
 
-**My Registrations** – every booking in one list, with options to view the ticket or cancel.
+**My Registrations** – every booking in one list, with payment status and options to view the ticket or cancel.
 
 <img width="1400" height="840" alt="image" src="https://github.com/user-attachments/assets/8e3f13cf-0696-4607-aa38-8c62fa8d75cb" />
 
@@ -71,11 +70,13 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 - Set up multiple ticket types with their own prices and capacity
 - Offer optional add-ons (lunch, t-shirts, etc.) with prices and stock limits
 - Save attendee details (name, email, phone) when someone registers
-- Register attendees and work out the total automatically
-- Generate a unique QR code for every registration
+- **Book tickets for more than one person in a single booking**, with each person's details captured
+- Register attendees and work out the total automatically (ticket price x number of people, plus add-ons)
+- **Pay online with Razorpay**, with payment verification before a booking is confirmed
+- Generate a unique QR code for every registration (and for every person in a group booking)
 - View, print and download tickets
 - Let attendees view and cancel eligible bookings
-- Check ticket capacity and add-on stock at booking time
+- Check ticket capacity and add-on stock at booking time, including the full group size
 - Show organizers a dashboard with registration and revenue numbers
 - Show check-in reports and export attendee details as CSV
 - Check people in by scanning a QR code or manually
@@ -83,7 +84,7 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 
 ## DocTypes
 
-The backend is built around six DocTypes.
+The backend is built around the following DocTypes.
 
 ### 1. Managed Event
 
@@ -128,24 +129,24 @@ This profile is what the browser's attendee ID and access token refer to when at
 
 One record per booking.
 
-- Attendee details
+- Booking attendee details (the person who made the booking)
 - Linked event and selected ticket type
+- Number of tickets (people covered by the booking)
 - Ticket price, add-on amount and total amount
-- Payment status and registration status
-- QR code token
+- Payment status, Razorpay order and payment IDs, and registration status
+- QR code token(s)
 - Check-in information
 
-Each registration gets its own QR token, which is what gets verified at the gate.
+Each ticket holder gets their own QR token, which is what gets verified at the gate.
 
 ### 6. Event Registration Add-on
 
 A child table inside Event Registration. It holds the add-ons the attendee picked, along with their details and amounts.
 
+
+
 ## Frontend Pages
 
-During development, the Vue app is served by Vite and proxies API, login, and asset requests to Frappe. From `apps/event_management/frontend`, run `npm run dev` and open the Vite URL with the `/event_management` path (for this bench: `http://site16.localhost:8081/event_management/register`).
-
-The app is not served from Frappe's `www` directory.
 
 ### Attendee pages
 
@@ -154,9 +155,9 @@ The app is not served from Frappe's `www` directory.
 | Register | `/event_management/register` | Sign in or create a public Frappe account |
 | Events | `/event_management/events` | Browse published events |
 | Event Details | `/event_management/event/:name` | See event info, tickets and add-ons |
-| Book a Ticket | `/event_management/book-ticket/:name` | Choose a ticket and add-ons, then register |
+| Book a Ticket | `/event_management/book-ticket/:name` | Choose a ticket, number of people and add-ons, then pay with Razorpay |
 | My Registrations | `/event_management/my-registrations` | View and manage your bookings |
-| Ticket | `/event_management/ticket/:name` | View, print or download the QR ticket |
+| Ticket | `/event_management/ticket/:name` | View, print or download the QR ticket(s) |
 
 ### Organizer and gate staff pages
 
@@ -168,6 +169,18 @@ The app is not served from Frappe's `www` directory.
 
 The dashboard and check-in report need a Frappe login. Organizers see events assigned to them; System Managers and the Administrator account can see all events.
 
+
+## Payments (Razorpay)
+
+Online payments are handled through **Razorpay**.
+
+1. When the attendee confirms their booking, the backend creates a Razorpay order for the total amount.
+2. The Razorpay checkout opens in the app and the attendee pays.
+3. The backend verifies the payment signature returned by Razorpay.
+4. On success the payment status is updated and the registration is confirmed, so QR tickets become available. Failed or abandoned payments stay unconfirmed.
+
+
+
 ## Gate Scanner
 
 The gate scanner is for staff at the entrance, and it needs the **Gate Staff** role. There are two ways to check someone in:
@@ -175,36 +188,21 @@ The gate scanner is for staff at the entrance, and it needs the **Gate Staff** r
 - **QR scan:** scan the QR code on the attendee's ticket (powered by `html5-qrcode`).
 - **Manual check-in:** if a QR code won't scan, or the attendee can't show their ticket, search for their registration and check them in by hand.
 
-Either way, the system verifies the registration and records the check-in. If the ticket has already been used, the second check-in is blocked. Checked-in attendees then show up in the organizer's Check-in Report.
+Either way, the system verifies the registration and records the check-in. If the ticket has already been used, the second check-in is blocked. In a group booking, each person's ticket is checked in on its own. Checked-in attendees then show up in the organizer's Check-in Report.
 
-## How attendee access works
-
-Attendees give their name, email and phone number before booking. The app then stores an attendee profile, attendee ID, email and a signed access token in the browser.
-
-My Registrations uses that saved ID and token to fetch bookings, so attendees don't need a Frappe account. The backend verifies the token and returns the registrations linked to that attendee profile, and the frontend also checks the email against the one saved in the browser.
-
-If someone is logged in to Frappe, there's a separate path: their registrations are found by matching their account email to the attendee email.
 
 ## Booking and check-in flow
 
 1. The organizer creates an event in Frappe Desk.
 2. Ticket types and optional add-ons are set up for it.
 3. An attendee browses the published events.
-4. They pick a ticket and any add-ons.
-5. The system checks ticket capacity and add-on stock.
+4. They pick a ticket type, the number of people and any add-ons.
+5. The system checks ticket capacity (for the whole group) and add-on stock.
 6. The registration is created and the total is calculated.
-7. A unique QR code is generated.
-8. The attendee opens their ticket from My Registrations.
-9. At the event, gate staff scan the QR code or check the attendee in manually.
-10. The system verifies the ticket and stops duplicate check-ins.
+7. The attendee pays through Razorpay and the payment is verified.
+8. A unique QR code is generated for each person on the booking.
+9. The attendee opens their tickets from My Registrations.
+10. At the event, gate staff scan each QR code or check the attendee in manually.
+11. The system verifies the ticket and stops duplicate check-ins.
 
-Attendees can cancel an eligible registration any time before the event starts, as long as they haven't already checked in.
-
-## Payments
-
-Registrations have a payment status field, but **Razorpay is not integrated yet**. Online payments and payment verification are still on the to-do list, which is why every booking currently shows "Pending".
-
-
-
-
-
+Attendees can cancel an eligible registration any time before the event starts, as long as nobody on it has already checked in.
