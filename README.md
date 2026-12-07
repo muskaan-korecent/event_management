@@ -17,44 +17,53 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 
 **Register** – attendees sign in or create a public Frappe account before booking.
 
- <img width="1550" height="930" alt="image" src="https://github.com/user-attachments/assets/058b75d9-e392-4d29-9a2f-ac133f6c8538" />
+ <img width="1179" height="833" alt="image" src="https://github.com/user-attachments/assets/c968c74f-439b-4302-b25e-56b71fc9d054" />
+
 
 
 **Upcoming Events** – all published events in one place.
 
-<img width="1400" height="840" alt="image" src="https://github.com/user-attachments/assets/71002512-51bc-4c54-952a-944581c77c98" />
+<img width="1179" height="976" alt="image" src="https://github.com/user-attachments/assets/4536e783-a01d-4110-8594-a1a62b6a35a5" />
+
 
 
 **Event Details** – venue, dates, ticket types with live availability, and optional add-ons.
 
-<img width="896" height="1359" alt="image" src="https://github.com/user-attachments/assets/95b3e9b3-adc8-424a-aceb-1bc345914331" />
+<img width="1239" height="1013" alt="image" src="https://github.com/user-attachments/assets/f3620283-2236-47a8-8054-a558840bd0e4" />
+
 
 
 **Book a Ticket** – pick a ticket, choose how many people you're booking for, tick any add-ons, and see the order total update as you go. *(Screenshot to be refreshed with the multi-person form.)*
 
-<img width="1096" height="1092" alt="image" src="https://github.com/user-attachments/assets/2a9070bc-2674-4576-b7a5-1875af4c2494" />
+<img width="1239" height="1084" alt="image" src="https://github.com/user-attachments/assets/b1416dec-a283-486f-a025-dcd769704a08" />
+
+<img width="1239" height="959" alt="image" src="https://github.com/user-attachments/assets/8861295e-6a61-432f-872f-8e036d16c0df" />
 
 
 **Event Pass** – the QR ticket, which can be printed or downloaded.
 
-<img width="1065" height="1120" alt="image" src="https://github.com/user-attachments/assets/ab4a9b78-4852-4012-98cd-ab71488609d7" />
+<img width="1239" height="1078" alt="image" src="https://github.com/user-attachments/assets/06fbc8f5-593a-4438-adc5-2f2eeac4baa1" />
+
 
 
 **My Registrations** – every booking in one list, with payment status and options to view the ticket or cancel.
 
-<img width="1400" height="840" alt="image" src="https://github.com/user-attachments/assets/8e3f13cf-0696-4607-aa38-8c62fa8d75cb" />
+<img width="1239" height="801" alt="image" src="https://github.com/user-attachments/assets/86305ec2-34ef-4e09-9089-2bb248e9a9e3" />
+
 
 
 ### Organizer side
 
 **Organizer Dashboard** – event totals, registrations, check-ins, revenue and monthly trends, plus the latest registrations.
 
-<img width="1204" height="1006" alt="image" src="https://github.com/user-attachments/assets/3c30d00d-ebdb-46e3-b08f-60c90b4efdb3" />
+<img width="1311" height="1082" alt="image" src="https://github.com/user-attachments/assets/cc30721f-18a5-412d-8ad8-9f51ee975b24" />
+
 
 
 **Check-in Report** – attendance numbers, a per-event filter, attendee details and CSV export.
 
-<img width="1288" height="938" alt="image" src="https://github.com/user-attachments/assets/7ffc02bf-0727-4472-9317-4f5532631883" />
+<img width="1311" height="1082" alt="image" src="https://github.com/user-attachments/assets/2f7ed327-0816-46a7-975b-50db178b525a" />
+
 
 
 ### Gate staff side
@@ -121,7 +130,7 @@ The attendee profile created when someone registers on the Register page.
 
 - Name
 - Email
-- Phone number
+
 
 This profile is what the browser's attendee ID and access token refer to when attendees view their registrations.
 
