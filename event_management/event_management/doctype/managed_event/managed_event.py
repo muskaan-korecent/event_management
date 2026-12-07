@@ -99,11 +99,13 @@ def get_public_event_booking_options(name):
         limit=100,
     )
 
+    tickets = [ticket for ticket in tickets if ticket.ticket_price and ticket.ticket_price > 0]
     for ticket in tickets:
         registered_count = frappe.db.count(
             "Event Registration",
             filters={
                 "ticket_type": ticket.name,
+                "payment_status": "Paid",
                 "registration_status": ["!=", "Cancelled"],
             },
         )

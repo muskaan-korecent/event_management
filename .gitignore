@@ -57,3 +57,7 @@ jspm_packages/
 # Built by the frontend
 event_management/public/frontend
 event_management/www/event_management.html
+
+event_management/public/node_modules/
+event_management/public/node_modules/
+/event_management/public/node_modules

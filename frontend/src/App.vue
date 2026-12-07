@@ -9,7 +9,7 @@ const pageClass = computed(() => {
   const path = route.path
   if (path.startsWith('/event/')) return 'page-event-details'
   if (path.startsWith('/book-ticket/')) return 'page-book-ticket'
-  if (path.startsWith('/booking/')) return 'page-booking'
+  if (path === '/booking') return 'page-booking'
   if (path.startsWith('/ticket/')) return 'page-ticket'
   if (path === '/dashboard') return 'page-dashboard'
   if (path === '/gate-scanner') return 'page-gate-scanner'

@@ -30,7 +30,7 @@ export const router = createRouter({
       component: () => import('./pages/Ticket.vue') 
     },
     {
-      path: '/booking/:reference',
+      path: '/booking',
       component: () => import('./pages/BookingConfirmation.vue')
     },
     {
@@ -55,10 +55,11 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   const requiresAuthentication = [
     '/book-ticket/',
-    '/booking/',
+    '/booking',
     '/ticket/',
     '/my-registrations',
-  ].some(path => to.path.startsWith(path))
+    '/gate-scanner',
+  ].some(path => to.path.startsWith(path)) 
 
   if (!requiresAuthentication) {
     return true
@@ -67,12 +68,12 @@ router.beforeEach(async (to) => {
   const loggedInUser = await createResource({
     url: 'event_management.event_management.doctype.event_attendee.api.get_session_user',
     method: 'GET' 
-  }).fetch() as string
+  }).fetch() as string 
 
   if (loggedInUser === 'Guest') {
     return {
       path: '/register',
-      query: { returnTo: to.fullPath }
+      query: { returnTo: to.fullPath } 
     }
   }
 

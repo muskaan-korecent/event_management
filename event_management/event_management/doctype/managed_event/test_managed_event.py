@@ -57,6 +57,7 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 		ticket = frappe._dict(
 			name="TEST-TICKET",
 			ticket_capacity=5,
+			ticket_price=500,
 		)
 
 		with patch.object(
@@ -71,7 +72,35 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 			frappe.db,
 			"count",
 			return_value=2,
-		):
+		) as count:
 			options = get_public_event_booking_options("TEST-EVENT")
 
 		self.assertEqual(options["tickets"][0].available_tickets, 3)
+		self.assertEqual(
+			count.call_args.kwargs["filters"]["payment_status"],
+			"Paid",
+		)
+
+	def test_public_booking_options_hide_free_tickets(self):
+		ticket = frappe._dict(
+			name="TEST-FREE-TICKET",
+			ticket_capacity=5,
+			ticket_price=0,
+		)
+
+		with patch.object(
+			frappe.db,
+			"exists",
+			return_value=True,
+		), patch.object(
+			frappe,
+			"get_all",
+			side_effect=[[ticket], []],
+		), patch.object(
+			frappe.db,
+			"count",
+		) as count:
+			options = get_public_event_booking_options("TEST-EVENT")
+
+		self.assertEqual(options["tickets"], [])
+		count.assert_not_called()

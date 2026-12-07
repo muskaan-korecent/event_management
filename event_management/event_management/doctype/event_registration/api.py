@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import hmac
-import secrets
 
 import frappe
 
@@ -11,6 +10,70 @@ from event_management.event_management.doctype.event_attendee.api import (
 from event_management.event_management.doctype.event_registration.event_registration import (
 	verify_signed_qr_token,
 )
+
+
+def _defer_registration_email_notifications(registration):
+	notifications = frappe.get_all(
+		"Notification",
+		filters={
+			"enabled": 1,
+			"document_type": "Event Registration",
+			"channel": "Email",
+			"event": ["in", ["New", "Save", "Submit"]],
+		},
+		fields=["name"],
+	)
+	registration.flags.notifications_executed = [
+		notification.name for notification in notifications
+	]
+
+
+def _queue_paid_registration_emails(registration):
+	if registration.ticket_email_sent:
+		return
+
+	notifications = frappe.get_all(
+		"Notification",
+		filters={
+			"enabled": 1,
+			"document_type": "Event Registration",
+			"channel": "Email",
+			"event": ["in", ["New", "Save", "Submit"]],
+		},
+		fields=["name"],
+	)
+	for notification in notifications:
+		frappe.get_doc("Notification", notification.name).queue_send(registration)
+
+	if notifications:
+		registration.db_set("ticket_email_sent", 1, update_modified=False)
+
+
+def _lock_and_check_ticket_capacity(registrations):
+	ticket_types = sorted({row.ticket_type for row in registrations})
+	for ticket_type in ticket_types:
+		frappe.db.sql(
+			"SELECT name FROM `tabEvent Ticket Type` WHERE name = %s FOR UPDATE",
+			ticket_type,
+		)
+		capacity = frappe.db.get_value(
+			"Event Ticket Type", ticket_type, "ticket_capacity"
+		)
+		paid_count = frappe.db.count(
+			"Event Registration",
+			filters={
+				"ticket_type": ticket_type,
+				"payment_status": "Paid",
+				"registration_status": ["!=", "Cancelled"],
+			},
+		)
+		requested_count = sum(
+			1
+			for row in registrations
+			if row.ticket_type == ticket_type and row.payment_status != "Paid"
+		)
+		if capacity is None or paid_count + requested_count > capacity:
+			frappe.throw("Sorry, not enough tickets are available for this booking.")
 
 
 @frappe.whitelist()
@@ -80,6 +143,7 @@ def register_for_event(attendee=None, event=None, ticket_type=None, addons=None,
 			"addons": addons,
 		}
 	)
+	_defer_registration_email_notifications(registration)
 	registration.insert(ignore_permissions=True)
 	registration.submit()
 
@@ -139,9 +203,40 @@ def _get_or_create_booking_attendee(details):
 	return attendee.name
 
 
+def _get_registration_names(registration_names):
+	if isinstance(registration_names, str):
+		registration_names = frappe.parse_json(registration_names)
+	if (
+		not isinstance(registration_names, list)
+		or not registration_names
+		or len(registration_names) > 20
+		or any(not isinstance(name, str) or not name.strip() for name in registration_names)
+		or len(set(registration_names)) != len(registration_names)
+	):
+		frappe.throw("Invalid registration selection.")
+	return registration_names
+
+
+def _get_registrations_by_names(registration_names, fields):
+	names = _get_registration_names(registration_names)
+	registrations = frappe.get_all(
+		"Event Registration",
+		filters={"name": ["in", names]},
+		fields=fields,
+	)
+	registrations_by_name = {registration.name: registration for registration in registrations}
+	if len(registrations_by_name) != len(names):
+		frappe.throw("One or more registrations were not found.")
+	return [registrations_by_name[name] for name in names]
+
+
 def _owns_ticket_group(registrations, current_attendee):
-	return any(row.get("owner") == frappe.session.user for row in registrations) or any(
-		row.attendee == current_attendee.name for row in registrations
+	return bool(registrations) and (
+		all(row.get("owner") == frappe.session.user for row in registrations)
+		or (
+			len(registrations) == 1
+			and registrations[0].get("attendee") == current_attendee.name
+		)
 	)
 
 
@@ -185,16 +280,14 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 	)
 	if not ticket or ticket.event != event:
 		frappe.throw("This ticket does not belong to this event.")
+	if not ticket.ticket_price or ticket.ticket_price <= 0:
+		frappe.throw("Free tickets cannot be booked.")
 
-	# Lock the ticket record so concurrent group bookings cannot oversell it.
-	frappe.db.sql(
-		"SELECT name FROM `tabEvent Ticket Type` WHERE name = %s FOR UPDATE",
-		ticket_type,
-	)
 	registered_count = frappe.db.count(
 		"Event Registration",
 		filters={
 			"ticket_type": ticket_type,
+			"payment_status": "Paid",
 			"registration_status": ["!=", "Cancelled"],
 		},
 	)
@@ -224,7 +317,6 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 			frappe.throw("This add-on does not belong to this event.")
 		addon_details[addon_name] = addon
 
-	booking_reference = secrets.token_urlsafe(24)
 	total_amount = 0
 	created_registrations = []
 
@@ -233,7 +325,6 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 		registration = frappe.get_doc(
 			{
 				"doctype": "Event Registration",
-				"booking_reference": booking_reference,
 				"attendee": attendee_name,
 				"event": event,
 				"ticket_type": ticket_type,
@@ -242,48 +333,41 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 				"addons": row.get("addons", []),
 			}
 		)
+		_defer_registration_email_notifications(registration)
 		registration.insert(ignore_permissions=True)
 		registration.submit()
 		total_amount += registration.total_amount or 0
 		created_registrations.append(registration)
 
-	if total_amount == 0:
-		for registration in created_registrations:
-			registration.payment_status = "Paid"
-			registration.registration_status = "Confirmed"
-			registration.save(ignore_permissions=True)
-			_ensure_registration_qr(registration)
+	if total_amount <= 0:
+		frappe.throw("Ticket bookings must have a positive total amount.")
 
 	return {
 		"success": True,
 		"message": "Tickets booked successfully.",
-		"booking_reference": booking_reference,
+		"registration_names": [registration.name for registration in created_registrations],
 		"total_tickets": len(attendees),
 		"total_amount": total_amount,
 	}
 
 
 @frappe.whitelist()
-def create_ticket_payment_order(booking_reference):
+def create_ticket_payment_order(registration_names):
 	current_attendee = _get_or_create_current_user_attendee()
-	if not booking_reference:
-		frappe.throw("Booking reference is missing.")
 
-	registrations = frappe.get_all(
-		"Event Registration",
-		filters={"booking_reference": booking_reference},
+	registrations = _get_registrations_by_names(
+		registration_names,
 		fields=[
 			"name",
 			"owner",
 			"attendee",
+			"ticket_type",
 			"registration_status",
 			"payment_status",
 			"total_amount",
 			"event",
 		],
 	)
-	if not registrations:
-		frappe.throw("This booking was not found.")
 	if not _owns_ticket_group(registrations, current_attendee):
 		frappe.throw("You are not authorized to pay for this booking.")
 	if any(
@@ -292,6 +376,8 @@ def create_ticket_payment_order(booking_reference):
 		for row in registrations
 	):
 		frappe.throw("This booking is not awaiting payment.")
+	if len({row.ticket_type for row in registrations}) != 1:
+		frappe.throw("A payment booking must contain one ticket type.")
 
 	amount = round(sum(float(row.total_amount or 0) for row in registrations) * 100)
 	if amount <= 0:
@@ -308,9 +394,7 @@ def create_ticket_payment_order(booking_reference):
 		{
 			"amount": amount,
 			"currency": "INR",
-			"receipt": booking_reference[:40],
-			"payment_capture": 1,
-			"notes": {"booking_reference": booking_reference},
+			"payment_capture": 0,
 		}
 	)
 	if not order.get("id"):
@@ -347,30 +431,26 @@ def create_ticket_payment_order(booking_reference):
 
 @frappe.whitelist()
 def verify_ticket_payment(
-	booking_reference,
+	registration_names,
 	razorpay_order_id,
 	razorpay_payment_id,
 	razorpay_signature,
 ):
 	current_attendee = _get_or_create_current_user_attendee()
-	if not booking_reference:
-		frappe.throw("Booking reference is missing.")
 
-	registrations = frappe.get_all(
-		"Event Registration",
-		filters={"booking_reference": booking_reference},
+	registrations = _get_registrations_by_names(
+		registration_names,
 		fields=[
 			"name",
 			"owner",
 			"attendee",
+			"ticket_type",
 			"registration_status",
 			"payment_status",
 			"razorpay_order_id",
 			"total_amount",
 		],
 	)
-	if not registrations:
-		frappe.throw("This booking was not found.")
 	if not _owns_ticket_group(registrations, current_attendee):
 		frappe.throw("You are not authorized to confirm this payment.")
 	if any(row.razorpay_order_id != razorpay_order_id for row in registrations):
@@ -381,6 +461,12 @@ def verify_ticket_payment(
 		for row in registrations
 	):
 		frappe.throw("This booking cannot be confirmed.")
+	if len({row.ticket_type for row in registrations}) != 1:
+		frappe.throw("A payment booking must contain one ticket type.")
+	if any(row.payment_status == "Paid" for row in registrations) and not all(
+		row.payment_status == "Paid" for row in registrations
+	):
+		frappe.throw("This booking has an inconsistent payment status.")
 
 	settings = frappe.get_doc("Razorpay Settings")
 	api_secret = settings.get_password(
@@ -399,17 +485,36 @@ def verify_ticket_payment(
 			exc=frappe.PermissionError,
 		)
 
-	payment = settings.get_client().payment.fetch(razorpay_payment_id)
+	client = settings.get_client()
+	payment = client.payment.fetch(razorpay_payment_id)
 	expected_amount = round(
 		sum(float(row.total_amount or 0) for row in registrations) * 100
 	)
+	already_paid = all(row.payment_status == "Paid" for row in registrations)
 	if (
 		payment.get("order_id") != razorpay_order_id
 		or payment.get("amount") != expected_amount
 		or payment.get("currency") != "INR"
-		or payment.get("status") != "captured"
+		or payment.get("status") != ("captured" if already_paid else "authorized")
 	):
-		frappe.throw("Razorpay has not confirmed the full payment for this booking.")
+		frappe.throw("Razorpay has not authorized the full payment for this booking.")
+	if already_paid:
+		return {"success": True, "message": "Payment has already been verified."}
+
+	_lock_and_check_ticket_capacity(registrations)
+
+	captured_payment = client.payment.capture(
+		razorpay_payment_id,
+		expected_amount,
+		{"currency": "INR"},
+	)
+	if (
+		captured_payment.get("status") != "captured"
+		or captured_payment.get("order_id") != razorpay_order_id
+		or captured_payment.get("amount") != expected_amount
+		or captured_payment.get("currency") != "INR"
+	):
+		frappe.throw("Razorpay could not capture the full payment for this booking.")
 
 	for row in registrations:
 		registration = frappe.get_doc("Event Registration", row.name)
@@ -417,19 +522,17 @@ def verify_ticket_payment(
 		registration.registration_status = "Confirmed"
 		registration.save(ignore_permissions=True)
 		_ensure_registration_qr(registration)
+		_queue_paid_registration_emails(registration)
 
 	return {"success": True, "message": "Payment verified and tickets confirmed."}
 
 
 @frappe.whitelist()
-def get_ticket_group_details(booking_reference):
+def get_ticket_group_details(registration_names):
 	current_attendee = _get_or_create_current_user_attendee()
-	if not booking_reference:
-		frappe.throw("Booking reference is missing.")
 
-	registrations = frappe.get_all(
-		"Event Registration",
-		filters={"booking_reference": booking_reference},
+	registrations = _get_registrations_by_names(
+		registration_names,
 		fields=[
 			"name",
 			"owner",
@@ -443,10 +546,7 @@ def get_ticket_group_details(booking_reference):
 			"qr_code",
 			"qr_code_token",
 		],
-		order_by="creation asc",
 	)
-	if not registrations:
-		frappe.throw("This booking was not found.")
 	if not _owns_ticket_group(registrations, current_attendee):
 		frappe.throw("You are not authorized to view this booking.")
 
@@ -488,7 +588,6 @@ def get_ticket_group_details(booking_reference):
 		)
 
 	return {
-		"booking_reference": booking_reference,
 		"event": frappe.db.get_value(
 			"Managed event", registrations[0].event, "event_title"
 		),
@@ -507,18 +606,15 @@ def get_ticket_group_details(booking_reference):
 
 
 @frappe.whitelist()
-def mark_ticket_group_paid(booking_reference):
+def mark_ticket_group_paid(registration_names):
 	roles = frappe.get_roles()
 	if not {"System Manager", "Event Organizer"}.intersection(roles):
 		frappe.throw("Only event organizers can confirm group payment.")
 
-	registrations = frappe.get_all(
-		"Event Registration",
-		filters={"booking_reference": booking_reference},
-		fields=["name", "event", "registration_status"],
+	registrations = _get_registrations_by_names(
+		registration_names,
+		fields=["name", "event", "ticket_type", "registration_status", "payment_status"],
 	)
-	if not registrations:
-		frappe.throw("This booking was not found.")
 	if any(
 		row.registration_status not in ["Pending", "Confirmed", "Checked In"]
 		for row in registrations
@@ -533,13 +629,21 @@ def mark_ticket_group_paid(booking_reference):
 			if organizer != frappe.session.user:
 				frappe.throw("You are not authorized to update this booking.")
 
+	_lock_and_check_ticket_capacity(registrations)
+
 	for row in registrations:
+		if row.payment_status == "Paid" and row.registration_status in [
+			"Confirmed",
+			"Checked In",
+		]:
+			continue
 		registration = frappe.get_doc("Event Registration", row.name)
 		registration.payment_status = "Paid"
 		if registration.registration_status == "Pending":
 			registration.registration_status = "Confirmed"
 		registration.save(ignore_permissions=True)
 		_ensure_registration_qr(registration)
+		_queue_paid_registration_emails(registration)
 
 	return {"success": True, "message": "All tickets in the booking are confirmed."}
 

@@ -7,7 +7,6 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "booking_reference",
   "event",
   "attendee",
   "ticket_type",
@@ -30,12 +29,6 @@
  ],
  "fields": [
   {
-   "fieldname": "booking_reference",
-   "fieldtype": "Data",
-   "label": "Booking Reference",
-   "read_only": 1
-  },
-  {
    "fieldname": "event",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -46,7 +39,7 @@
   {
    "fieldname": "attendee",
    "fieldtype": "Link",
-   "label": "Attendee",
+   "label": "Attendee", 
    "options": "Event Attendee",
    "reqd": 1
   },
@@ -175,6 +168,7 @@
  "owner": "Administrator",
  "permissions": [
   {
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,

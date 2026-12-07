@@ -79,10 +79,17 @@ class EventRegistration(Document):
         self.check_addon_event()
         self.check_addon_stock()
         self.get_ticket_price()
+        self.check_ticket_is_paid()
         self.calculate_total_amount()
         self.generate_qr_token()
 
     def on_update(self):
+        self.generate_paid_qr()
+
+    def on_update_after_submit(self):
+        self.generate_paid_qr()
+
+    def generate_paid_qr(self):
         if self.payment_status == "Paid":
             self.generate_qr_image()
 
@@ -145,6 +152,7 @@ class EventRegistration(Document):
             "Event Registration",
             filters={
                 "ticket_type": self.ticket_type,
+                "payment_status": "Paid",
                 "registration_status": ["!=", "Cancelled"],
                 "name": ["!=", self.name]
             }
@@ -152,6 +160,10 @@ class EventRegistration(Document):
 
         if existing_count >= capacity:
             frappe.throw("Sorry, this ticket type is sold out.")
+
+    def check_ticket_is_paid(self):
+        if not self.ticket_price or self.ticket_price <= 0:
+            frappe.throw("Free tickets cannot be booked.")
 
     def check_addon_event(self):
         for row in self.addons:
@@ -291,11 +303,30 @@ class EventRegistration(Document):
 
 # QR CODE CHECK-IN
 
+def _require_gate_staff():
+    if frappe.session.user == "Guest":
+        frappe.throw(
+            "Sign in with a user assigned the Gate Staff role to check in attendees."
+        )
+
+    assigned_roles = frappe.get_all(
+        "Has Role",
+        {
+            "parent": frappe.session.user,
+            "parenttype": "User",
+        },
+        pluck="role",
+    )
+    if not any(
+        isinstance(role, str) and role.casefold() == "gate staff"
+        for role in assigned_roles
+    ):
+        frappe.throw("The signed-in user is not assigned the Gate Staff role.")
+
+
 @frappe.whitelist()
 def check_in_with_qr(token):
-
-    if "Gate Staff" not in frappe.get_roles():
-        frappe.throw("Only Gate Staff can check in attendees.")
+    _require_gate_staff()
 
     if not token:
         frappe.throw("QR code token is missing.")
@@ -380,9 +411,7 @@ def check_in_with_qr(token):
 
 @frappe.whitelist()
 def search_attendees_for_checkin(search_text):
-
-    if "Gate Staff" not in frappe.get_roles():
-        frappe.throw("Only Gate Staff can search attendees.")
+    _require_gate_staff()
 
     if not search_text:
         frappe.throw("Please enter an attendee name or email.")
@@ -430,9 +459,7 @@ def search_attendees_for_checkin(search_text):
 
 @frappe.whitelist()
 def manual_checkin(registration_name):
-
-    if "Gate Staff" not in frappe.get_roles(): 
-        frappe.throw("Only Gate Staff can check in attendees.")
+    _require_gate_staff()
 
     if not registration_name:
         frappe.throw("Registration ID is missing.")
@@ -481,17 +508,18 @@ def get_my_registrations():
             as_dict=True,
         )
     ]
-    if not attendee_names:
-        return []
+
+    or_filters = [["owner", "=", frappe.session.user]]
+    if attendee_names:
+        or_filters.append(["attendee", "in", attendee_names])
 
     registrations = frappe.get_all(
         "Event Registration",
-        filters={"attendee": ["in", attendee_names]},
+        or_filters=or_filters,
         fields=[
             "name",
             "event",
             "attendee",
-            "booking_reference",
             "ticket_type",
             "registration_status",
             "payment_status",
@@ -502,10 +530,33 @@ def get_my_registrations():
         order_by="creation desc",
     )
     registrations = add_attendee_details(registrations)
+    event_names = list({
+        registration.event
+        for registration in registrations
+        if registration.get("event")
+    })
+    events_by_name = {}
+    if event_names:
+        events = frappe.get_all(
+            "Managed event",
+            filters={"name": ["in", event_names]},
+            fields=["name", "start_date", "start_time"],
+        )
+        events_by_name = {event.name: event for event in events}
+
+    now = frappe.utils.now_datetime()
     for registration in registrations:
         registration.has_qr_code = (
             registration.payment_status == "Paid"
             and bool(registration.qr_code_token)
+        )
+        event = events_by_name.get(registration.get("event"))
+        registration.can_cancel = (
+            registration.get("registration_status") not in ["Cancelled", "Checked In"]
+            and bool(event and event.start_date and event.start_time)
+            and now < frappe.utils.get_datetime(
+                f"{event.start_date} {event.start_time}"
+            )
         )
         registration.pop("qr_code_token", None)
     return registrations
@@ -528,8 +579,11 @@ def cancel_my_registration(registration_name):
     )
     current_email = current_attendee.attendee_email.strip().casefold()
     owns_attendee_ticket = (
-        attendee_email
-        and attendee_email.strip().casefold() == current_email
+        registration.owner == frappe.session.user
+        or (
+            attendee_email
+            and attendee_email.strip().casefold() == current_email
+        )
     )
     if not owns_attendee_ticket:
         frappe.throw("You are not authorized to cancel this registration.")

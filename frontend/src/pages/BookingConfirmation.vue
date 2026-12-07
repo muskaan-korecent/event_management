@@ -17,7 +17,6 @@ interface TicketGroupItem {
 }
 
 interface TicketGroup {
-  booking_reference: string
   event: string
   ticket_type: string
   total_tickets: number
@@ -147,18 +146,21 @@ function loadRazorpayCheckout(): Promise<void> {
 
 const route = useRoute()
 const router = useRouter()
-const bookingReference = String(route.params.reference)
+const registrationNames = String(
+  Array.isArray(route.query.registration_names)
+    ? route.query.registration_names[0] || ''
+    : route.query.registration_names || ''
+).split(',').filter(Boolean)
 
 const isPaying = ref(false)
 const paymentError = ref('')
 const paymentSuccess = ref(false)
-const copied = ref(false)
 
 // ─── Resource ────────────────────────────────────────────────────────────────
 
 const group = createResource({
   url: `${API_BASE}.get_ticket_group_details`,
-  params: { booking_reference: bookingReference },
+  params: { registration_names: JSON.stringify(registrationNames) },
   auto: true,
 })
 
@@ -185,16 +187,6 @@ const bookingError = computed(() => {
 
 // ─── UI actions ──────────────────────────────────────────────────────────────
 
-async function copyReference() {
-  try {
-    await navigator.clipboard.writeText(data.value?.booking_reference || bookingReference)
-    copied.value = true
-    setTimeout(() => (copied.value = false), 1500)
-  } catch {
-    copied.value = false
-  }
-}
-
 function openTicket(ticket: TicketGroupItem) {
   if (!ticket.has_qr_code) return
   router.push(`/ticket/${encodeURIComponent(ticket.name)}`)
@@ -205,7 +197,7 @@ function openTicket(ticket: TicketGroupItem) {
 async function verifyPayment(response: RazorpayPaymentResponse) {
   try {
     await callApi('verify_ticket_payment', {
-      booking_reference: bookingReference,
+      registration_names: JSON.stringify(registrationNames),
       razorpay_order_id: response.razorpay_order_id,
       razorpay_payment_id: response.razorpay_payment_id,
       razorpay_signature: response.razorpay_signature,
@@ -231,7 +223,7 @@ async function payForBooking() {
 
   try {
     const order = await callApi<RazorpayOrder>('create_ticket_payment_order', {
-      booking_reference: bookingReference,
+      registration_names: JSON.stringify(registrationNames),
     })
     await loadRazorpayCheckout()
 
@@ -394,26 +386,6 @@ function registrationTheme(status: string) {
               </div>
             </div>
 
-            <div class="rounded-[12px] border border-[#1E293B] bg-[#111C33] p-4 md:min-w-[240px]">
-              <p class="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
-                Booking reference
-              </p>
-              <div class="mt-1.5 flex items-center justify-between gap-3">
-                <p class="truncate font-mono text-base font-semibold text-white">
-                  {{ data.booking_reference }}
-                </p>
-                <button
-                  class="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[#334155] px-2 text-xs font-medium text-[#CBD5E1] transition-colors hover:bg-[#1E293B] hover:text-white"
-                  @click="copyReference"
-                >
-                  <Icon
-                    :icon="copied ? 'lucide-check' : 'lucide-copy'"
-                    class="h-3.5 w-3.5"
-                  />
-                  {{ copied ? 'Copied' : 'Copy' }}
-                </button>
-              </div>
-            </div>
           </div>
         </section>
 

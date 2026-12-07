@@ -234,7 +234,7 @@ const selectedAddonLines = computed(() =>
 )
 
 const isStartingPayment = ref(false)
-const createdBookingReference = ref('')
+const createdRegistrationNames = ref<string[]>([])
 
 // UI-only helpers for the progress stepper
 const attendeesComplete = computed(() =>
@@ -244,7 +244,7 @@ const steps = computed(() => [
   { label: 'Ticket', done: Boolean(selectedTicket.value) },
   { label: 'Attendees', done: Boolean(selectedTicket.value) && attendeesComplete.value },
   { label: 'Add-ons', done: selectedAddonLines.value.length > 0 },
-  { label: 'Payment', done: Boolean(createdBookingReference.value) }
+  { label: 'Payment', done: createdRegistrationNames.value.length > 0 }
 ])
 
 async function callPaymentApi<T>(method: string, values: Record<string, string>) {
@@ -302,23 +302,26 @@ function loadRazorpayCheckout() {
   })
 }
 
-function showBookingConfirmation(bookingReference: string) {
-  void router.push(`/booking/${encodeURIComponent(bookingReference)}`)
+function showBookingConfirmation(registrationNames: string[]) {
+  void router.push({
+    path: '/booking',
+    query: { registration_names: registrationNames.join(',') }
+  })
 }
 
-async function verifyPayment(bookingReference: string, response: RazorpayPaymentResponse) {
+async function verifyPayment(registrationNames: string[], response: RazorpayPaymentResponse) {
   try {
     await callPaymentApi(
       'event_management.event_management.doctype.event_registration.api.verify_ticket_payment',
       {
-        booking_reference: bookingReference,
+        registration_names: JSON.stringify(registrationNames),
         razorpay_order_id: response.razorpay_order_id,
         razorpay_payment_id: response.razorpay_payment_id,
         razorpay_signature: response.razorpay_signature
       }
     )
     isStartingPayment.value = false
-    showBookingConfirmation(bookingReference)
+    showBookingConfirmation(registrationNames)
   } catch (error) {
     errorMessage.value = error instanceof Error
       ? error.message
@@ -327,7 +330,7 @@ async function verifyPayment(bookingReference: string, response: RazorpayPayment
   }
 }
 
-async function startPayment(bookingReference: string) {
+async function startPayment(registrationNames: string[]) {
   isStartingPayment.value = true
   errorMessage.value = ''
   let checkoutOpened = false
@@ -335,7 +338,7 @@ async function startPayment(bookingReference: string) {
   try {
     const order = await callPaymentApi<RazorpayOrder>(
       'event_management.event_management.doctype.event_registration.api.create_ticket_payment_order',
-      { booking_reference: bookingReference }
+      { registration_names: JSON.stringify(registrationNames) }
     )
     await loadRazorpayCheckout()
     if (!window.Razorpay) {
@@ -352,7 +355,7 @@ async function startPayment(bookingReference: string) {
       prefill: order.prefill,
       theme: { color: '#2563EB' },
       handler: (response) => {
-        void verifyPayment(bookingReference, response)
+        void verifyPayment(registrationNames, response)
       },
       modal: {
         ondismiss: () => {
@@ -381,13 +384,13 @@ async function startPayment(bookingReference: string) {
 const registration = createResource({
   url: 'event_management.event_management.doctype.event_registration.api.create_ticket_group',
 
-  onSuccess(result: { booking_reference: string; total_amount: number }) {
-    createdBookingReference.value = result.booking_reference
+  onSuccess(result: { registration_names: string[]; total_amount: number }) {
+    createdRegistrationNames.value = result.registration_names
     if (Number(result.total_amount) > 0) {
-      void startPayment(result.booking_reference)
+      void startPayment(result.registration_names)
       return
     }
-    showBookingConfirmation(result.booking_reference)
+    showBookingConfirmation(result.registration_names)
   },
 
   onError(error: { messages?: string[] }) {
@@ -451,8 +454,8 @@ function setAddonQuantity(attendee: BookingAttendee, addonName: string, attendee
 function submitBooking() {
   errorMessage.value = ''
 
-  if (createdBookingReference.value) {
-    showBookingConfirmation(createdBookingReference.value)
+  if (createdRegistrationNames.value.length) {
+    void startPayment(createdRegistrationNames.value)
     return
   }
 
@@ -688,7 +691,7 @@ function formatPrice(price: number) {
                     </p>
                   </div>
                   <p class="text-xl font-bold tracking-tight text-[#111827]">
-                    {{ Number(ticket.ticket_price) > 0 ? formatPrice(ticket.ticket_price) : 'Free' }}
+                    {{ formatPrice(ticket.ticket_price) }}
                   </p>
                 </label>
               </div>
@@ -962,26 +965,26 @@ function formatPrice(price: number) {
               <!-- Pay button -->
               <button
                 class="flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-[#111827] text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:bg-[#CBD5E1] disabled:shadow-none"
-                :disabled="registration.loading || Boolean(createdBookingReference) || isStartingPayment || bookingOptions.loading || !hasAvailableTicket || !selectedTicket"
+                :disabled="registration.loading || createdRegistrationNames.length > 0 || isStartingPayment || bookingOptions.loading || !hasAvailableTicket || !selectedTicket"
                 @click="submitBooking"
               >
                 <Spinner v-if="registration.loading || isStartingPayment" class="h-4 w-4 text-white" />
                 <Icon
                   v-else
-                  :icon="totalAmount > 0 ? 'lucide-credit-card' : 'lucide-check-circle'"
+                  icon="lucide-credit-card"
                   class="h-4 w-4 text-white"
                 />
-                {{ createdBookingReference
+                {{ createdRegistrationNames.length
                   ? 'Booking created'
-                  : totalAmount > 0 ? `Pay ${formatPrice(totalAmount)}` : 'Confirm free booking' }}
+                  : `Pay ${formatPrice(totalAmount)}` }}
               </button>
 
               <button
-                v-if="createdBookingReference && !isStartingPayment"
+                v-if="createdRegistrationNames.length && !isStartingPayment"
                 class="flex h-10 w-full items-center justify-center rounded-[10px] border border-[#E5E7EB] bg-white text-sm font-medium text-[#374151] transition-colors hover:bg-[#F9FAFB]"
-                @click="showBookingConfirmation(createdBookingReference)"
+                @click="startPayment(createdRegistrationNames)"
               >
-                Return to booking and retry payment
+                Retry payment
               </button>
 
               <!-- Trust row -->

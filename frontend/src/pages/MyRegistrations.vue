@@ -1,7 +1,23 @@
-<script setup>
+<script setup lang="ts">
+import { Alert, Badge, Button, Icon, createResource, toast } from 'frappe-ui'
 import { computed, ref } from 'vue'
-import { createResource } from 'frappe-ui'
 import { useRouter } from 'vue-router'
+
+interface Registration {
+  name: string
+  event: string
+  attendee_name: string
+  ticket_type: string
+  registration_status: string
+  payment_status: string
+  total_amount: number
+  has_qr_code: boolean
+  can_cancel: boolean
+}
+
+interface ResourceError {
+  messages?: string[]
+}
 
 const router = useRouter()
 const registrationError = ref('')
@@ -10,25 +26,26 @@ const cancellingRegistration = ref('')
 const registrations = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.get_my_registrations',
   auto: true,
-  onError(error) {
+  onError(error: ResourceError) {
     registrationError.value =
       error.messages?.join('\n') || 'Unable to load your bookings. Please refresh and try again.'
-  }
+  },
 })
 
-const displayedRegistrations = computed(() => registrations.data || [])
-const loading = computed(() => registrations.loading)
+const displayedRegistrations = computed(
+  () => (registrations.data || []) as Registration[],
+)
 
 const cancelResource = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.cancel_my_registration',
-  onSuccess(result) {
+  onSuccess(result: { message?: string }) {
     cancellingRegistration.value = ''
-    alert(result.message)
+    toast.success(result.message || 'Registration cancelled successfully.')
     registrations.reload()
   },
-  onError(error) {
+  onError(error: ResourceError) {
     cancellingRegistration.value = ''
-    alert(error.messages?.join('\n') || 'Could not cancel registration.')
+    toast.error(error.messages?.join('\n') || 'Could not cancel registration.')
   },
 })
 
@@ -37,22 +54,32 @@ function refreshRegistrations() {
   registrations.reload()
 }
 
-function canViewTicket(item) {
-  return item.registration_status !== 'Cancelled'
-    && Boolean(item.has_qr_code)
+function canViewTicket(item: Registration) {
+  return item.registration_status !== 'Cancelled' && item.has_qr_code
 }
 
-function canCancelRegistration(item) {
-  return !['Cancelled', 'Checked In'].includes(item.registration_status)
+function canCancelRegistration(item: Registration) {
+  return item.can_cancel
 }
 
-function viewTicket(item) {
+function statusTheme(status: string) {
+  const value = status.toLowerCase()
+  if (['confirmed', 'checked in', 'paid'].includes(value)) return 'green'
+  if (['cancelled', 'failed', 'refunded'].includes(value)) return 'red'
+  return 'amber'
+}
+
+function formatAmount(amount: number) {
+  return `₹${Number(amount || 0).toFixed(2)}`
+}
+
+function viewTicket(item: Registration) {
   router.push(`/ticket/${encodeURIComponent(item.name)}`)
 }
 
-function cancelRegistration(item) {
+function cancelRegistration(item: Registration) {
   const confirmed = window.confirm(
-    `Are you sure you want to cancel registration ${item.name}?`
+    `Are you sure you want to cancel registration ${item.name}?`,
   )
 
   if (!confirmed) return
@@ -60,613 +87,262 @@ function cancelRegistration(item) {
   cancellingRegistration.value = item.name
   cancelResource.submit({ registration_name: item.name })
 }
-
-// Display-only helper for status badges
-function statusClass(status) {
-  const value = String(status || '').toLowerCase()
-  if (['confirmed', 'checked in', 'paid'].includes(value)) return 'badge-green'
-  if (['cancelled', 'failed', 'refunded'].includes(value)) return 'badge-red'
-  return 'badge-amber'
-}
 </script>
 
 <template>
-  <div class="page">
-
-    <!-- Hero -->
-    <header class="hero">
-      <div class="header-decoration"></div>
-
-      <div class="hero-inner">
-        <div class="topline">
-          <div class="logo">
-            <span>✦</span>
-            <span>EVENT MANAGEMENT</span>
+  <div class="flex min-h-screen flex-col bg-[#F7F8FA]">
+    <header class="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white">
+      <div class="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
+        <button class="flex items-center gap-3" @click="router.push('/')">
+          <span
+            class="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#2563EB] shadow-sm"
+          >
+            <Icon icon="lucide-calendar-days" class="h-[18px] w-[18px] text-white" />
+          </span>
+          <div class="text-left leading-tight">
+            <p class="text-[15px] font-semibold text-[#111827]">Event Management</p>
+            <p class="text-xs text-[#6B7280]">Attendee portal</p>
           </div>
+        </button>
 
-          <button class="btn-glass" :disabled="loading" @click="refreshRegistrations">
-            <span v-if="loading"></span>
-            <span v-else>↻</span>
-            &nbsp;Refresh
-          </button>
-        </div>
-
-        <div class="hero-text">
-          <span>YOUR BOOKINGS</span>
-          <h1>My Bookings</h1>
-          <p>View your bookings and each attendee’s ticket.</p>
+        <div class="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            theme="gray"
+            icon="lucide-refresh-cw"
+            :loading="registrations.loading"
+            @click="refreshRegistrations"
+          />
+          <Button
+            label="Explore events"
+            icon-left="lucide-calendar-search"
+            variant="solid"
+            theme="gray"
+            @click="router.push('/events')"
+          />
         </div>
       </div>
     </header>
 
-    <main class="container">
-
-      <!-- Loading -->
-      <div v-if="loading" class="spinner">
-        <div class="spinner-small"></div>
-        Loading your registrations...
-      </div>
-
-      <!-- Empty -->
-      <div v-else-if="displayedRegistrations.length === 0" class="message">
-        <div class="empty-icon">🎟️</div>
-        <h3>No tickets yet</h3>
-        <p>You haven't booked any events yet.</p>
-      </div>
-
-      <!-- List -->
-      <div v-else class="registration-list">
-        <article
-          v-for="item in displayedRegistrations"
-          :key="item.name"
-          class="registration-card"
-          :class="{ cancelled: item.registration_status === 'Cancelled' }"
-        >
-          <div class="card-top">
-            <div class="card-title">
-              <span class="label">EVENT</span>
-              <h2>{{ item.event }}</h2>
+    <main class="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-6">
+      <section class="overflow-hidden rounded-[16px] bg-[#0F172A] text-white">
+        <div class="grid gap-8 p-7 sm:p-10 lg:grid-cols-[1.4fr_1fr] lg:items-center">
+          <div class="space-y-5">
+            <Badge
+              label="YOUR EVENT PASSES"
+              theme="blue"
+              variant="subtle"
+            />
+            <div class="space-y-2">
+              <h1 class="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
+                My registrations
+              </h1>
+              <p class="max-w-lg text-[15px] leading-7 text-[#94A3B8]">
+                View your event bookings, attendee details, and tickets in one place.
+              </p>
             </div>
-
-            <span class="badge" :class="statusClass(item.registration_status)">
-              ● {{ item.registration_status }}
-            </span>
+            <Button
+              label="Browse events"
+              icon-right="lucide-arrow-right"
+              variant="solid"
+              theme="gray"
+              @click="router.push('/events')"
+            />
           </div>
 
-          <div class="divider"></div>
-
-          <div class="details-grid">
-            <div class="detail">
-              <span class="label">REGISTRATION ID</span>
-              <strong>{{ item.name }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="label">ATTENDEE</span>
-              <strong>{{ item.attendee_name }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="label">TICKET TYPE</span>
-              <strong>{{ item.ticket_type }}</strong>
-            </div>
-
-            <div class="detail">
-              <span class="label">PAYMENT STATUS</span>
-              <span>
-                {{ item.payment_status || '—' }}
-              </span>
-            </div>
-
-            <div class="detail">
-              <span class="label">TOTAL AMOUNT</span>
-              <strong class="amount">₹{{ item.total_amount }}</strong>
-            </div>
-          </div>
-
-          <div class="actions">
-            <button
-              v-if="canViewTicket(item)"
-              class="btn-primary"
-              @click="viewTicket(item)"
-            >
-              View Ticket &nbsp;→
-            </button>
-
-            <p
-              v-else-if="item.registration_status !== 'Cancelled'"
-              class="ticket-unavailable"
-            >
-              ◷ &nbsp;Ticket access is not available yet.
+          <div class="rounded-[12px] border border-[#1E293B] bg-[#111C33] p-5">
+            <p class="mb-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#64748B]">
+              Your bookings
             </p>
-
-            <button
-              v-if="canCancelRegistration(item)"
-              class="btn-danger"
-              :disabled="cancelResource.loading"
-              @click="cancelRegistration(item)"
-            >
-              {{ cancelResource.loading ? 'Cancelling...' : 'Cancel Registration' }}
-            </button>
+            <div class="flex items-center gap-4">
+              <span
+                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-[12px] bg-[#2563EB]/15 text-[#60A5FA]"
+              >
+                <Icon icon="lucide-ticket-check" class="h-7 w-7" />
+              </span>
+              <div>
+                <p class="text-3xl font-semibold">{{ displayedRegistrations.length }}</p>
+                <p class="text-sm text-[#94A3B8]">
+                  {{ displayedRegistrations.length === 1 ? 'registration' : 'registrations' }}
+                </p>
+              </div>
+            </div>
+            <p class="mt-5 border-t border-[#1E293B] pt-4 text-sm text-[#94A3B8]">
+              Your tickets and payment details are available below.
+            </p>
           </div>
+        </div>
+      </section>
 
-          <p v-if="item.registration_status === 'Cancelled'" class="cancelled-note">
-            This registration has been cancelled.
+      <section class="space-y-5">
+        <div>
+          <h2 class="text-xl font-semibold text-[#111827]">Your bookings</h2>
+          <p class="mt-0.5 text-sm text-[#6B7280]">
+            {{ displayedRegistrations.length }}
+            {{ displayedRegistrations.length === 1 ? 'registration' : 'registrations' }}
           </p>
-        </article>
-      </div>
+        </div>
 
-      <p v-if="registrationError" role="alert" class="error-box">
-        {{ registrationError }}
-      </p>
+        <Alert
+          v-if="registrationError"
+          title="We couldn't load your registrations"
+          :description="registrationError"
+          theme="red"
+        >
+          <template #actions>
+            <Button
+              label="Try again"
+              icon-left="lucide-refresh-cw"
+              size="sm"
+              variant="outline"
+              :loading="registrations.loading"
+              @click="refreshRegistrations"
+            />
+          </template>
+        </Alert>
 
-      <div class="explore">
-        <button class="btn-gold" @click="router.push('/events')">
-          Explore more events &nbsp;→
-        </button>
-      </div>
+        <section
+          v-if="registrations.loading && displayedRegistrations.length === 0"
+          aria-label="Loading registrations"
+          aria-busy="true"
+          class="space-y-4"
+        >
+          <div
+            v-for="card in 2"
+            :key="card"
+            class="animate-pulse rounded-[14px] border border-[#E5E7EB] bg-white p-6"
+          >
+            <div class="h-5 w-1/3 rounded bg-[#E5E7EB]" />
+            <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <div v-for="detail in 5" :key="detail" class="space-y-2">
+                <div class="h-3 w-1/2 rounded bg-[#F3F4F6]" />
+                <div class="h-4 w-3/4 rounded bg-[#E5E7EB]" />
+              </div>
+            </div>
+          </div>
+          <span class="sr-only">Loading your registrations</span>
+        </section>
 
+        <div
+          v-else-if="!registrationError && displayedRegistrations.length === 0"
+          class="flex flex-col items-center rounded-[14px] border border-dashed border-[#D1D5DB] bg-white px-6 py-16 text-center"
+        >
+          <span
+            class="mb-4 flex h-14 w-14 items-center justify-center rounded-[12px] bg-[#EFF6FF]"
+          >
+            <Icon icon="lucide-ticket-x" class="h-7 w-7 text-[#2563EB]" />
+          </span>
+          <h3 class="text-base font-semibold text-[#111827]">No registrations yet</h3>
+          <p class="mb-5 mt-1 max-w-sm text-sm text-[#6B7280]">
+            You haven't booked an event yet. Find an event and reserve your place.
+          </p>
+          <Button
+            label="Explore events"
+            icon-left="lucide-calendar-search"
+            variant="solid"
+            theme="gray"
+            @click="router.push('/events')"
+          />
+        </div>
+
+        <section v-else class="space-y-4">
+          <article
+            v-for="item in displayedRegistrations"
+            :key="item.name"
+            class="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[#CBD5E1] hover:shadow-md"
+          >
+            <div
+              class="h-1 w-full"
+              :class="item.registration_status === 'Cancelled' ? 'bg-[#CBD5E1]' : 'bg-[#2563EB]'"
+            />
+            <div class="p-5 sm:p-6">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B7280]">
+                    Event
+                  </p>
+                  <h3 class="mt-1 break-words text-lg font-semibold text-[#111827]">
+                    {{ item.event }}
+                  </h3>
+                </div>
+                <Badge
+                  :label="item.registration_status"
+                  :theme="statusTheme(item.registration_status)"
+                  variant="subtle"
+                />
+              </div>
+
+              <dl class="mt-5 grid gap-x-6 gap-y-5 border-t border-[#E5E7EB] pt-5 sm:grid-cols-2 lg:grid-cols-3">
+                <div class="min-w-0">
+                  <dt class="text-xs font-medium text-[#6B7280]">Registration ID</dt>
+                  <dd class="mt-1 break-all text-sm font-medium text-[#1F2937]">{{ item.name }}</dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-xs font-medium text-[#6B7280]">Attendee</dt>
+                  <dd class="mt-1 break-words text-sm font-medium text-[#1F2937]">
+                    {{ item.attendee_name || '—' }}
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-xs font-medium text-[#6B7280]">Ticket type</dt>
+                  <dd class="mt-1 break-words text-sm font-medium text-[#1F2937]">
+                    {{ item.ticket_type || '—' }}
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-xs font-medium text-[#6B7280]">Payment status</dt>
+                  <dd class="mt-1 text-sm font-medium text-[#1F2937]">
+                    {{ item.payment_status || '—' }}
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-xs font-medium text-[#6B7280]">Total amount</dt>
+                  <dd class="mt-1 text-sm font-semibold text-[#2563EB]">
+                    {{ formatAmount(item.total_amount) }}
+                  </dd>
+                </div>
+              </dl>
+
+              <div class="mt-6 flex flex-wrap items-center gap-3 border-t border-[#E5E7EB] pt-5">
+                <Button
+                  v-if="canViewTicket(item)"
+                  label="View ticket"
+                  icon-left="lucide-ticket"
+                  icon-right="lucide-arrow-right"
+                  variant="solid"
+                  theme="gray"
+                  @click="viewTicket(item)"
+                />
+                <p
+                  v-else-if="item.registration_status !== 'Cancelled'"
+                  class="flex items-center gap-2 text-sm text-[#6B7280]"
+                >
+                  <Icon icon="lucide-clock-3" class="h-4 w-4" />
+                  Ticket access is not available yet.
+                </p>
+
+                <Button
+                  v-if="canCancelRegistration(item)"
+                  label="Cancel registration"
+                  icon-left="lucide-ban"
+                  variant="outline"
+                  theme="red"
+                  :disabled="cancelResource.loading"
+                  :loading="cancellingRegistration === item.name"
+                  @click="cancelRegistration(item)"
+                />
+                <Alert
+                  v-if="item.registration_status === 'Cancelled'"
+                  title="Registration cancelled"
+                  description="This registration has been cancelled."
+                  theme="red"
+                  class="w-full"
+                />
+              </div>
+            </div>
+          </article>
+        </section>
+      </section>
     </main>
-
-    
   </div>
 </template>
-
-<style scoped>
-.page {
-  min-height: 100vh;
-  background: #f7f8fa;
-  color: #1f2937;
-}
-
-/* Hero */
-.hero {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(125deg, #0f172a, #1e3a8a);
-  color: #ffffff;
-  padding-bottom: 70px;
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 2;
-  max-width: 900px;
-  margin: auto;
-  padding: 22px 24px 0;
-}
-
-.header-decoration {
-  position: absolute;
-  width: 300px;
-  height: 300px;
-  right: -90px;
-  top: -120px;
-  border: 1px solid rgba(255, 255, 255, 0.17);
-  border-radius: 50%;
-  box-shadow: 0 0 0 34px rgba(255, 255, 255, 0.04),
-              0 0 0 70px rgba(255, 255, 255, 0.035);
-}
-
-.topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.logo-icon {
-  color: #60a5fa;
-  font-size: 20px;
-}
-
-.logo-text {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 3px;
-}
-
-.hero-text {
-  margin-top: 44px;
-}
-
-.badge-gold {
-  display: inline-block;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  color: #1d4ed8;
-  background: #dbeafe;
-}
-
-.hero-text h1 {
-  margin: 16px 0 8px;
-  font-size: 38px;
-  font-weight: 750;
-  color: #ffffff;
-}
-
-.hero-text p {
-  margin: 0;
-  font-size: 16px;
-  color: #d7e0f5;
-}
-
-/* Layout */
-.container {
-  max-width: 900px;
-  margin: -40px auto 0;
-  padding: 0 24px 40px;
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.label {
-  display: block;
-  color: #8791a5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-/* Registration cards */
-.registration-list {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-
-.registration-card {
-  position: relative;
-  overflow: hidden;
-  background: #ffffff;
-  border-radius: 18px;
-  padding: 28px 32px 26px 36px;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.registration-card::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  background: linear-gradient(180deg, #2563eb, #60a5fa);
-}
-
-.registration-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 20px 45px rgba(25, 40, 75, 0.16);
-}
-
-.registration-card.cancelled {
-  opacity: 0.8;
-}
-
-.registration-card.cancelled::before {
-  background: #cbd5e1;
-}
-
-.card-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.card-title h2 {
-  margin: 6px 0 0;
-  font-size: 24px;
-  font-weight: 750;
-  color: #111827;
-}
-
-.divider {
-  border-top: 1px dashed #cbd2df;
-  margin: 22px 0;
-}
-
-.details-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px 20px;
-}
-
-.detail {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.detail strong {
-  color: #374151;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.amount {
-  font-size: 18px !important;
-  color: #2563eb !important;
-}
-
-/* Badges */
-.badge {
-  padding: 7px 13px;
-  border-radius: 30px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.badge.small {
-  padding: 5px 11px;
-}
-
-.badge-green {
-  color: #18764a;
-  background: #e4f6eb;
-}
-
-.badge-amber {
-  color: #986817;
-  background: #fff2d8;
-}
-
-.badge-red {
-  color: #a33a2a;
-  background: #fdecea;
-}
-
-/* Actions */
-.actions {
-  margin-top: 24px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.ticket-unavailable {
-  margin: 0;
-  font-size: 13px;
-  color: #8993a6;
-}
-
-.cancelled-note {
-  margin: 20px 0 0;
-  padding: 12px 14px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #a33a2a;
-  background: #fdecea;
-  border-radius: 10px;
-}
-
-/* Buttons */
-.btn-primary {
-  padding: 12px 24px;
-  border: none;
-  border-radius: 10px;
-  color: #ffffff;
-  background: #111827;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.btn-primary:hover {
-  transform: translateY(-1px);
-  background: #1f2937;
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.24);
-}
-
-.btn-danger {
-  padding: 11px 20px;
-  border: 1.5px solid #e9b8b0;
-  border-radius: 10px;
-  color: #a33a2a;
-  background: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: #fdecea;
-}
-
-.btn-danger:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn-glass {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-glass:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.btn-glass:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.explore {
-  text-align: center;
-  padding-top: 6px;
-}
-
-.btn-gold {
-  padding: 15px 32px;
-  border: none;
-  border-radius: 10px;
-  background: #111827;
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 750;
-  cursor: pointer;
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.btn-gold:hover {
-  transform: translateY(-2px);
-  background: #1f2937;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.24);
-}
-
-/* States */
-.message {
-  background: #ffffff;
-  padding: 56px 30px;
-  border-radius: 18px;
-  text-align: center;
-  color: #6b7589;
-  box-shadow: 0 12px 35px rgba(25, 40, 75, 0.1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-.message h3 {
-  margin: 0;
-  font-size: 20px;
-  color: #111827;
-}
-
-.message p {
-  margin: 0;
-  max-width: 380px;
-  line-height: 1.6;
-}
-
-.empty-icon {
-  font-size: 46px;
-}
-
-.error-box {
-  margin: 0;
-  padding: 14px 18px;
-  font-size: 14px;
-  text-align: center;
-  color: #a33a2a;
-  background: #fdecea;
-  border: 1px solid #f6c9c3;
-  border-radius: 12px;
-}
-
-.spinner {
-  width: 28px;
-  height: 28px;
-  border: 3px solid #dfe5f2;
-  border-top-color: #2563eb;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.spinner-small {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-top-color: #ffffff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.footer {
-  padding: 22px;
-  text-align: center;
-  font-size: 12px;
-  color: #8b94a5;
-}
-
-@media (max-width: 720px) {
-  .details-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 560px) {
-  .hero-inner {
-    padding: 18px 16px 0;
-  }
-
-  .logo-text {
-    font-size: 11px;
-    letter-spacing: 2px;
-  }
-
-  .hero-text {
-    margin-top: 32px;
-  }
-
-  .hero-text h1 {
-    font-size: 28px;
-  }
-
-  .container {
-    padding: 0 12px 30px;
-  }
-
-  .registration-card {
-    padding: 22px 20px 22px 24px;
-  }
-
-  .card-title h2 {
-    font-size: 20px;
-  }
-
-  .details-grid {
-    grid-template-columns: 1fr;
-    gap: 18px;
-  }
-
-  .actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .btn-primary,
-  .btn-danger {
-    width: 100%;
-  }
-}
-</style>
