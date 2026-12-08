@@ -774,22 +774,8 @@ textarea {
   color: #cbd5e1;
 }
 
-.page-gate-scanner main > div > div > section > div:first-child {
-  padding: 1.25rem;
-  border: 1px solid var(--event-border);
-  border-radius: 12px;
-  background: #fff;
-}
-
 .page-gate-scanner main > div > div > section > hr {
   display: none;
-}
-
-.page-gate-scanner main > div > div > section > div:nth-of-type(2) {
-  padding: 1.25rem;
-  border: 1px solid var(--event-border);
-  border-radius: 12px;
-  background: #fff;
 }
 
 .page-gate-scanner #qr-reader {

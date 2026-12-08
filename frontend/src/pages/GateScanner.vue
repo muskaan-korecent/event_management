@@ -107,10 +107,10 @@ const manualCheckIn = createResource({
     return params
   },
 
-  onSuccess(result: string) {
+  onSuccess(result: { success: boolean; message: string } | string) {
     manualCheckLoading.value = ''
     attendee.value = null
-    message.value = result
+    message.value = typeof result === 'string' ? result : result.message
     messageType.value = 'success'
     stopCamera()
     searchAttendees.submit({ search_text: manualSearchText.value.trim() })

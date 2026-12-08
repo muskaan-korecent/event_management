@@ -200,7 +200,7 @@ def get_organizer_dashboard():
             "recent_registrations": [],
         }
 
-    # Get registrations only for the events visible to this user.
+    
     registrations = frappe.get_all(
         "Event Registration",
         filters={"event": ["in", event_names]},
@@ -296,7 +296,7 @@ def get_organizer_checkin_report(event=None):
     if event:
         filters["event"] = event
 
-    # Get registrations for the visible events.
+   
     registrations = frappe.get_all(
         "Event Registration",
         filters=filters,

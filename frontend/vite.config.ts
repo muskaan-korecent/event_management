@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import frappeui from 'frappe-ui/vite'
 
 export default defineConfig({
-  // Keep the Vue app on Vite and proxy Frappe endpoints during development.
+
   plugins: [
     frappeui({
       frappeProxy: {
