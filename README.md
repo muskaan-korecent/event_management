@@ -62,7 +62,8 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 
 **Check-in Report** – attendance numbers, a per-event filter, attendee details and CSV export.
 
-<img width="1311" height="1082" alt="image" src="https://github.com/user-attachments/assets/2f7ed327-0816-46a7-975b-50db178b525a" />
+<img width="1526" height="814" alt="image" src="https://github.com/user-attachments/assets/b82b7447-9433-46fc-99ab-754c01d127a7" />
+
 
 
 
