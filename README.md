@@ -2,7 +2,7 @@
 
 A quick walkthrough of the full flow: registering, booking tickets (for one or more people), paying with Razorpay, and checking in at the gate.
 
-https://drive.google.com/drive/folders/1NVNF2BSqogLJcGEDy_G8cj33YwppSO-z?usp=drive_link
+https://drive.google.com/file/d/1Kfom0ZpaS_LUVKE-zZ820IJoGmOzt3Jx/view?usp=sharing
 
 
 # Event Management Platform
