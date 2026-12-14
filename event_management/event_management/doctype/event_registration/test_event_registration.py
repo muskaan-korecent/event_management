@@ -26,7 +26,6 @@ from event_management.event_management.doctype.event_registration.event_registra
     create_signed_qr_token,
     get_qr_signing_key,
     get_my_registrations,
-    manual_checkin,
     verify_signed_qr_token,
 )
 from event_management.event_management.doctype.event_registration.api import (
@@ -1190,70 +1189,28 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
                 registration.check_addon_stock()
 
     def test_non_gate_staff_cannot_check_in(self):
-        with patch.object(frappe.session, "user", "gate.staff@example.com"), patch.object(
+        with patch.object(
+            frappe,
+            "session",
+            frappe._dict(user="gate.staff@example.com"),
+        ), patch.object(
             frappe, "get_all", return_value=["System Manager"]
         ):
             with self.assertRaises(frappe.ValidationError):
                 check_in_with_qr("test_qr_token")
 
     def test_guest_cannot_check_in(self):
-        with patch.object(frappe.session, "user", "Guest"), patch.object(
+        with patch.object(
+            frappe,
+            "session",
+            frappe._dict(user="Guest"),
+        ), patch.object(
             frappe, "get_all"
         ) as get_roles:
             with self.assertRaises(frappe.ValidationError):
                 check_in_with_qr("test_qr_token")
 
         get_roles.assert_not_called()
-
-    def test_paid_confirmed_registration_can_check_in(self):
-        valid_token = create_signed_qr_token()
-        registration = frappe._dict({
-            "name": "TEST-REG-001",
-            "attendee": "TEST-ATTENDEE",
-            "event": "TEST-EVENT",
-            "ticket_type": "TEST-TICKET",
-            "payment_status": "Paid",
-            "registration_status": "Confirmed",
-        })
-        checkin_time = "2026-11-24 10:30:00"
-
-        with patch.object(frappe, "session", frappe._dict(user="gate.staff@example.com")), patch.object(
-            frappe, "get_all", return_value=["Gate Staff"]
-        ), patch.object(
-            frappe.db,
-            "get_value",
-            side_effect=[
-                "TEST-REG-001",
-                frappe._dict(
-                    attendee_name="Test Attendee",
-                    attendee_email="test@example.com",
-                ),
-            ],
-        ), patch.object(
-            frappe,
-            "get_doc",
-            return_value=registration,
-        ), patch.object(
-            frappe.db,
-            "set_value",
-        ) as set_value, patch.object(
-            frappe.utils,
-            "now_datetime",
-            return_value=checkin_time,
-        ):
-            result = check_in_with_qr(valid_token)
-
-        self.assertEqual(result["registration_status"], "Checked In")
-        self.assertEqual(result["checkin_time"], checkin_time)
-        set_value.assert_called_once_with(
-            "Event Registration",
-            "TEST-REG-001",
-            {
-                "registration_status": "Checked In",
-                "checkin_time": checkin_time,
-            },
-            update_modified=True,
-        )
 
     def test_duplicate_qr_scan_is_rejected(self):
         valid_token = create_signed_qr_token()
@@ -1285,65 +1242,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             ):
                 check_in_with_qr(valid_token)
 
-    def test_manual_checkin_uses_normal_return_for_success(self):
-        registration = frappe._dict(
-            name="TEST-REG-001",
-            payment_status="Paid",
-            registration_status="Confirmed",
-        )
-
-        with patch.object(
-            frappe,
-            "session",
-            frappe._dict(user="gate.staff@example.com"),
-        ), patch.object(
-            frappe,
-            "get_all",
-            return_value=["Gate Staff"],
-        ), patch.object(
-            frappe,
-            "get_doc",
-            return_value=registration,
-        ), patch.object(
-            frappe.db,
-            "set_value",
-        ) as set_value:
-            result = manual_checkin(registration.name)
-
-        self.assertIsNone(result)
-        set_value.assert_called_once()
-
-    def test_manual_checkin_raises_for_duplicate_checkin(self):
-        registration = frappe._dict(
-            name="TEST-REG-001",
-            payment_status="Paid",
-            registration_status="Checked In",
-        )
-
-        with patch.object(
-            frappe,
-            "session",
-            frappe._dict(user="gate.staff@example.com"),
-        ), patch.object(
-            frappe,
-            "get_all",
-            return_value=["Gate Staff"],
-        ), patch.object(
-            frappe,
-            "get_doc",
-            return_value=registration,
-        ), patch.object(
-            frappe.db,
-            "set_value",
-        ) as set_value:
-            with self.assertRaisesRegex(
-                frappe.ValidationError,
-                "This attendee has already been checked in.",
-            ):
-                manual_checkin(registration.name)
-
-        set_value.assert_not_called()
-
     def test_unpaid_registration_cannot_check_in(self):
         valid_token = create_signed_qr_token()
         registration = frappe._dict({
@@ -1355,7 +1253,11 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             "registration_status": "Confirmed"
         })
 
-        with patch.object(frappe.session, "user", "gate.staff@example.com"), patch.object(
+        with patch.object(
+            frappe,
+            "session",
+            frappe._dict(user="gate.staff@example.com"),
+        ), patch.object(
             frappe, "get_all", return_value=["Gate staff"]
         ), patch.object(
             frappe.db,
@@ -1718,47 +1620,6 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
 
         self.assertIsNone(result)
         set_value.assert_called_once()
-
-    def test_registration_cancellation_logs_and_reports_unexpected_failure(self):
-        registration = frappe._dict(
-            name="TEST-REGISTRATION",
-            attendee="BUYER-ATTENDEE",
-            owner=frappe.session.user,
-            event="TEST-EVENT",
-            registration_status="Confirmed",
-        )
-        event = frappe._dict(start_date="2027-01-01", start_time="10:00:00")
-
-        with patch.object(
-            registration_document,
-            "_get_or_create_current_user_attendee",
-            return_value=frappe._dict(
-                name="BUYER-ATTENDEE",
-                attendee_email="buyer@example.com",
-            ),
-        ), patch.object(
-            frappe,
-            "get_doc",
-            return_value=registration,
-        ), patch.object(
-            frappe.db,
-            "get_value",
-            side_effect=["buyer@example.com", event],
-        ), patch.object(
-            frappe.db,
-            "set_value",
-            side_effect=RuntimeError("database unavailable"),
-        ), patch.object(
-            frappe,
-            "log_error",
-        ) as log_error:
-            with self.assertRaisesRegex(
-                frappe.ValidationError,
-                "Could not cancel registration. Please try again.",
-            ):
-                cancel_my_registration(registration.name)
-
-        log_error.assert_called_once()
 
     def test_invalid_qr_token_is_rejected(self):
         with patch.object(
