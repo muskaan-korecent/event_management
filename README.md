@@ -16,39 +16,41 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 ### Attendee side
 
 **Register** – attendees sign in or create a public Frappe account before booking.
-
- <img width="1179" height="833" alt="image" src="https://github.com/user-attachments/assets/c968c74f-439b-4302-b25e-56b71fc9d054" />
-
+<img width="621" height="634" alt="image" src="https://github.com/user-attachments/assets/4558c082-d3f9-4b1d-87b8-4bfa22629123" />
 
 
 **Upcoming Events** – all published events in one place.
 
-<img width="1179" height="976" alt="image" src="https://github.com/user-attachments/assets/4536e783-a01d-4110-8594-a1a62b6a35a5" />
+<img width="1119" height="846" alt="image" src="https://github.com/user-attachments/assets/fc991a10-a3be-4c19-81b1-ae60a39a2892" />
 
 
 
 **Event Details** – venue, dates, ticket types with live availability, and optional add-ons.
-
-<img width="1239" height="1013" alt="image" src="https://github.com/user-attachments/assets/f3620283-2236-47a8-8054-a558840bd0e4" />
-
+<img width="1272" height="1048" alt="image" src="https://github.com/user-attachments/assets/e4dfa33f-66ac-4fb5-afb7-f552b0249810" />
 
 
-**Book a Ticket** – pick a ticket, choose how many people you're booking for, tick any add-ons, and see the order total update as you go. *(Screenshot to be refreshed with the multi-person form.)*
 
-<img width="1239" height="1084" alt="image" src="https://github.com/user-attachments/assets/b1416dec-a283-486f-a025-dcd769704a08" />
+**Book a Ticket** – pick a ticket, choose how many people you're booking for, tick any add-ons, and see the order total update as you go. *
 
-<img width="1239" height="959" alt="image" src="https://github.com/user-attachments/assets/8861295e-6a61-432f-872f-8e036d16c0df" />
+<img width="1272" height="1048" alt="image" src="https://github.com/user-attachments/assets/58a621e5-fb02-4f3a-912e-0c9b1e568859" />
+
+
+**Ticket Confirmation** - Your ticket confirmation 
+
+<img width="1272" height="1048" alt="image" src="https://github.com/user-attachments/assets/02e1cf9b-0559-4a91-9506-05dc48c193ed" />
 
 
 **Event Pass** – the QR ticket, which can be printed or downloaded.
 
-<img width="1239" height="1078" alt="image" src="https://github.com/user-attachments/assets/06fbc8f5-593a-4438-adc5-2f2eeac4baa1" />
+<img width="1272" height="1048" alt="image" src="https://github.com/user-attachments/assets/b79d6d47-706d-4767-bc0f-494ad9efcb0d" />
+
 
 
 
 **My Registrations** – every booking in one list, with payment status and options to view the ticket or cancel.
 
-<img width="1239" height="801" alt="image" src="https://github.com/user-attachments/assets/86305ec2-34ef-4e09-9089-2bb248e9a9e3" />
+<img width="1272" height="603" alt="image" src="https://github.com/user-attachments/assets/d3f00b14-0810-42ab-b759-cd4f0dc1f281" />
+
 
 
 
@@ -56,22 +58,20 @@ Organizers set up events, ticket types and add-ons, then keep an eye on registra
 
 **Organizer Dashboard** – event totals, registrations, check-ins, revenue and monthly trends, plus the latest registrations.
 
-<img width="1311" height="1082" alt="image" src="https://github.com/user-attachments/assets/cc30721f-18a5-412d-8ad8-9f51ee975b24" />
-
+<img width="1263" height="952" alt="image" src="https://github.com/user-attachments/assets/0cfb83f6-ddd2-4aef-8769-67eda5032bad" />
 
 
 **Check-in Report** – attendance numbers, a per-event filter, attendee details and CSV export.
 
-<img width="1526" height="814" alt="image" src="https://github.com/user-attachments/assets/b82b7447-9433-46fc-99ab-754c01d127a7" />
-
-
+<img width="1263" height="952" alt="image" src="https://github.com/user-attachments/assets/234fa947-a70e-4c3e-9892-095466cc5faf" />
 
 
 ### Gate staff side
 
 **Gate Scanner** – staff scan a ticket's QR code or check someone in manually.
 
-<!-- add Gate Scanner screenshot here -->
+<img width="1263" height="952" alt="image" src="https://github.com/user-attachments/assets/00d8492c-85f1-44f8-8ba4-a89ddcb3198b" />
+
 
 
 ## What it does
