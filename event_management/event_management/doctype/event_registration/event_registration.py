@@ -353,24 +353,7 @@ def check_in_with_qr(token):
         frappe.throw("Payment must be completed before check-in.")
 
     if registration.registration_status == "Checked In":
-        attendee = frappe.db.get_value(
-            "Event Attendee",
-            registration.attendee,
-            ["attendee_name", "attendee_email"],
-            as_dict=True
-        )
-        return {
-            "success": False,
-            "message": "This attendee has already been checked in.",
-            "attendee_name": attendee.attendee_name if attendee else None,
-            "attendee_email": attendee.attendee_email if attendee else None,
-            "registration_id": registration.name,
-            "event": registration.event,
-            "ticket_type": registration.ticket_type,
-            "payment_status": registration.payment_status,
-            "registration_status": registration.registration_status,
-            "checkin_time": registration.checkin_time
-        }
+        frappe.throw("This attendee has already been checked in.")
 
     if registration.registration_status != "Confirmed":
         frappe.throw("This attendee is not eligible for check-in.")
@@ -394,8 +377,6 @@ def check_in_with_qr(token):
         as_dict=True
     )
     return {
-        "success": True,
-        "message": "Check-in successful!",
         "attendee_name": attendee.attendee_name if attendee else None,
         "attendee_email": attendee.attendee_email if attendee else None,
         "registration_id": registration.name,
@@ -473,7 +454,7 @@ def manual_checkin(registration_name):
         frappe.throw("Payment must be completed before check-in.")
 
     if registration.registration_status == "Checked In":
-        return "This attendee has already been checked in."
+        frappe.throw("This attendee has already been checked in.")
 
     if registration.registration_status != "Confirmed":
         frappe.throw("This attendee is not eligible for check-in.")
@@ -487,11 +468,6 @@ def manual_checkin(registration_name):
         },
         update_modified=True
     )
-
-    return {
-        "success": True,
-        "message": "Check-in successful!"
-    }
 
 
 @frappe.whitelist()
@@ -614,17 +590,19 @@ def cancel_my_registration(registration_name):
         frappe.throw("Registration cannot be cancelled after the event starts.")
 
     # Cancel registration and invalidate QR token
-    frappe.db.set_value(
-        "Event Registration",
-        registration_name,
-        {
-            "registration_status": "Cancelled",
-            "qr_code_token": None,
-            "qr_code": None
-        }
-    )
-
-    return {
-        "success": True,
-        "message": "Registration cancelled successfully."
-    }
+    try:
+        frappe.db.set_value(
+            "Event Registration",
+            registration_name,
+            {
+                "registration_status": "Cancelled",
+                "qr_code_token": None,
+                "qr_code": None
+            }
+        )
+    except Exception:
+        frappe.log_error(
+            title="Registration cancellation failed",
+            message=frappe.get_traceback(),
+        )
+        frappe.throw("Could not cancel registration. Please try again.")

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Button, DesktopShell, FrappeUIProvider, createResource, toast } from 'frappe-ui'
-import { computed } from 'vue'
+import { DesktopShell, FrappeUIProvider, createResource, toast } from 'frappe-ui'
+import { computed, provide, unref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { signOutKey } from './signOut'
 
 const router = useRouter()
 const route = useRoute()
@@ -29,6 +30,11 @@ const logout = createResource({
     toast.error(error.messages?.join('\n') || 'Could not sign out. Please try again.')
   }
 })
+
+provide(signOutKey, {
+  loading: computed(() => unref(logout.loading)),
+  signOut: () => logout.fetch(),
+})
 </script>
 
 <template>
@@ -37,15 +43,6 @@ const logout = createResource({
       <DesktopShell>
         <RouterView />
       </DesktopShell>
-      <Button
-        class="app-signout-button"
-        label="Sign out"
-        icon-left="lucide-log-out"
-        variant="outline"
-        theme="gray"
-        :loading="logout.loading"
-        @click="logout.fetch()"
-      />
     </div>
   </FrappeUIProvider>
 </template>

@@ -1,7 +1,18 @@
 <script setup lang="ts">
-import { Alert, Badge, Button, Icon, createResource } from 'frappe-ui'
+import {
+  Alert,
+  Badge,
+  Button,
+  Icon,
+  PageHeader,
+  PageHeaderTitle,
+  Spinner,
+  createResource,
+} from 'frappe-ui'
+import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import SignOutButton from '../components/SignOutButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -139,20 +150,18 @@ function formatPrice(price?: number) {
 </script>
 
 <template>
-  <div class="flex min-h-screen flex-col bg-[#F7F8FA]">
-    <!-- Header -->
-    <header class="sticky top-0 z-20 border-b border-[#E5E7EB] bg-white">
-      <div class="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-6">
-        <div class="flex items-center gap-2.5">
-          <span class="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#2563EB] text-white shadow-sm">
-            <Icon icon="lucide-calendar-days" class="h-[18px] w-[18px]" />
-          </span>
-          <div class="leading-tight">
-            <p class="text-base font-semibold text-ink-gray-9">Event Management</p>
-            <p class="text-xs text-ink-gray-5">Attendee portal</p>
-          </div>
-        </div>
-
+  <div class="min-h-screen bg-surface-base text-ink-gray-8">
+    <PageHeader>
+      <PageHeaderTitle :title="eventData?.event_title || 'Event details'" />
+      <div class="flex items-center gap-2">
+        <Button
+          label="Refresh"
+          icon-left="lucide-refresh-cw"
+          variant="ghost"
+          theme="gray"
+          :loading="event.loading"
+          @click="event.reload()"
+        />
         <Button
           label="Back to events"
           icon-left="lucide-arrow-left"
@@ -160,21 +169,20 @@ function formatPrice(price?: number) {
           theme="gray"
           @click="router.push('/events')"
         />
+        <SignOutButton />
       </div>
-    </header>
+    </PageHeader>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+    <main class="mx-auto w-full max-w-[940px] space-y-5 px-3 pb-10 pt-5 sm:px-5">
       <!-- Loading -->
-      <div v-if="event.loading" role="status" aria-busy="true" class="animate-pulse space-y-6">
-        <div class="overflow-hidden rounded-xl border border-outline-gray-2 bg-surface-white">
-          <div class="aspect-[21/9] bg-surface-gray-3"></div>
-          <div class="space-y-3 p-6">
-            <div class="h-6 w-1/2 rounded bg-surface-gray-3"></div>
-            <div class="h-3 w-full rounded bg-surface-gray-2"></div>
-            <div class="h-3 w-2/3 rounded bg-surface-gray-2"></div>
-          </div>
-        </div>
-        <span class="sr-only">Loading event details</span>
+      <div
+        v-if="event.loading"
+        role="status"
+        aria-busy="true"
+        class="flex items-center gap-2 py-10 text-sm text-ink-gray-5"
+      >
+        <Spinner class="size-4" />
+        Loading event details…
       </div>
 
       <!-- Error -->
@@ -214,26 +222,25 @@ function formatPrice(price?: number) {
       </Alert>
 
       <!-- Content -->
-      <div v-else class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div v-else class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <!-- Left column -->
         <div class="min-w-0 space-y-6">
-          <!-- Event card -->
-          <section class="overflow-hidden rounded-xl border border-outline-gray-2 bg-surface-white">
-            <div class="relative aspect-[21/9] bg-surface-gray-2">
+          <section class="overflow-hidden rounded-6 border border-outline-gray-1 bg-surface-base">
+            <div class="relative aspect-[16/6] bg-surface-gray-1">
               <img
                 v-if="eventData.cover_image"
                 :src="eventData.cover_image"
                 :alt="eventData.event_title"
-                class="h-full w-full object-cover"
+                class="size-full object-cover"
               />
-              <div v-else class="flex h-full w-full items-center justify-center text-[#2563EB]">
-                <Icon icon="lucide-image" class="h-12 w-12" />
+              <div v-else class="flex size-full items-center justify-center text-ink-gray-4">
+                <Icon icon="lucide-image" class="size-8" />
               </div>
             </div>
 
-            <div class="space-y-6 p-6 sm:p-8">
+            <div class="space-y-5 p-4 sm:p-5">
               <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div class="space-y-3">
+                <div class="space-y-2">
                   <div class="flex flex-wrap items-center gap-2">
                     <Badge label="Published" theme="green" variant="subtle" />
                     <Badge
@@ -243,7 +250,7 @@ function formatPrice(price?: number) {
                       variant="subtle"
                     />
                   </div>
-                  <h1 class="text-2xl font-bold tracking-tight text-ink-gray-9 sm:text-3xl">
+                  <h1 class="text-2xl-semibold text-ink-gray-9">
                     {{ eventData.event_title }}
                   </h1>
                 </div>
@@ -256,55 +263,67 @@ function formatPrice(price?: number) {
                 />
               </div>
 
-              <div class="space-y-2 border-t border-outline-gray-1 pt-6">
-                <p class="text-xs font-semibold uppercase tracking-wider text-ink-gray-5">
+              <div class="space-y-3 border-t border-outline-gray-1 pt-5">
+                <h2 class="text-lg-semibold text-ink-gray-9">
                   About this event
-                </p>
+                </h2>
                 <div
                   v-if="eventData.description"
-                  class="event-description text-sm leading-relaxed text-ink-gray-7"
+                  class="event-description text-p-sm text-ink-gray-7"
                   v-html="eventData.description"
                 />
-                <p v-else class="text-sm text-ink-gray-6">
+                <p v-else class="text-p-sm text-ink-gray-6">
                   More information about this event will be available soon.
                 </p>
               </div>
 
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div
-                  v-for="item in detailItems"
-                  :key="item.label"
-                  class="flex min-w-0 items-start gap-3 rounded-lg bg-[#F8FAFC] p-4"
-                >
-                  <Icon :icon="item.icon" class="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
-                  <div class="min-w-0">
-                    <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-gray-5">
-                      {{ item.label }}
-                    </p>
-                    <p class="mt-1 break-words text-sm font-medium text-ink-gray-8">
-                      {{ item.value }}
-                    </p>
-                  </div>
-                </div>
+              <div class="space-y-3 border-t border-outline-gray-1 pt-5">
+                <h2 class="text-lg-semibold text-ink-gray-9">Event details</h2>
+                <List :columns="['minmax(0,1fr)']" class="list-row-px-3">
+                  <ListRows :items="detailItems" v-slot="{ item }">
+                    <ListRow :value="item.label">
+                      <ListCell class="gap-3 py-2.5">
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-6">
+                          <Icon :icon="item.icon" class="size-4" />
+                        </span>
+                        <div class="min-w-0">
+                          <p class="text-xs text-ink-gray-5">{{ item.label }}</p>
+                          <p class="mt-0.5 break-words text-sm-medium text-ink-gray-8">
+                            {{ item.value }}
+                          </p>
+                        </div>
+                      </ListCell>
+                    </ListRow>
+                  </ListRows>
+                </List>
               </div>
             </div>
           </section>
 
           <!-- Add-ons -->
-          <section class="rounded-xl border border-outline-gray-2 bg-surface-white p-6">
-            <div class="mb-5 flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-md bg-[#EFF6FF] text-[#2563EB]">
-                <Icon icon="lucide-package-plus" class="h-4 w-4" />
-              </span>
-              <div>
-                <p class="text-xs font-semibold uppercase tracking-wider text-ink-gray-5">Extras</p>
-                <h2 class="text-lg font-semibold text-ink-gray-9">Optional add-ons</h2>
+          <section class="space-y-3 rounded-6 border border-outline-gray-1 bg-surface-base p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="flex size-9 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-6">
+                  <Icon icon="lucide-package-plus" class="size-4" />
+                </span>
+                <div>
+                  <h2 class="text-lg-semibold text-ink-gray-9">Optional add-ons</h2>
+                  <p class="mt-0.5 text-xs text-ink-gray-5">Extras available with your booking</p>
+                </div>
               </div>
+              <Badge
+                v-if="addonList.length"
+                :label="String(addonList.length)"
+                theme="gray"
+                variant="subtle"
+                size="sm"
+              />
             </div>
 
-            <div v-if="bookingOptions.loading" role="status" class="animate-pulse space-y-3">
-              <div v-for="row in 2" :key="row" class="h-16 rounded-lg bg-surface-gray-2"></div>
-              <span class="sr-only">Loading add-ons</span>
+            <div v-if="bookingOptions.loading" role="status" aria-busy="true" class="flex items-center gap-2 py-4 text-sm text-ink-gray-5">
+              <Spinner class="size-4" />
+              Loading add-ons…
             </div>
 
             <Alert
@@ -324,28 +343,30 @@ function formatPrice(price?: number) {
               </template>
             </Alert>
 
-            <ul v-else-if="addonList.length" class="space-y-3">
-              <li
-                v-for="addon in addonList"
-                :key="addon.name"
-                class="flex items-start justify-between gap-4 rounded-lg border border-outline-gray-2 p-4"
-              >
-                <div class="min-w-0 space-y-1.5">
-                  <h3 class="text-sm font-semibold text-ink-gray-9">{{ addon.addon_name }}</h3>
-                  <p v-if="addon.addon_description" class="text-sm text-ink-gray-6">
-                    {{ addon.addon_description }}
-                  </p>
-                  <Badge
-                    :label="addon.available_stock > 0 ? `${addon.available_stock} in stock` : 'Out of stock'"
-                    :theme="addon.available_stock > 0 ? 'green' : 'red'"
-                    variant="subtle"
-                  />
-                </div>
-                <strong class="shrink-0 text-base font-semibold text-ink-gray-9">
-                  {{ formatPrice(addon.addon_price) }}
-                </strong>
-              </li>
-            </ul>
+            <List v-else-if="addonList.length" :columns="['minmax(0,1fr)', 'auto']" class="list-row-px-3">
+              <ListRows :items="addonList" v-slot="{ item: addon }">
+                <ListRow :value="addon.name">
+                  <ListCell>
+                    <div class="min-w-0 space-y-1 py-2">
+                      <p class="text-sm-medium text-ink-gray-9">{{ addon.addon_name }}</p>
+                      <p v-if="addon.addon_description" class="text-sm text-ink-gray-6">
+                        {{ addon.addon_description }}
+                      </p>
+                      <Badge
+                        :label="addon.available_stock > 0 ? `${addon.available_stock} in stock` : 'Out of stock'"
+                        :theme="addon.available_stock > 0 ? 'green' : 'red'"
+                        variant="subtle"
+                      />
+                    </div>
+                  </ListCell>
+                  <ListCell class="justify-end">
+                    <span class="text-sm-medium text-ink-gray-9">
+                      {{ formatPrice(addon.addon_price) }}
+                    </span>
+                  </ListCell>
+                </ListRow>
+              </ListRows>
+            </List>
 
             <p v-else class="text-sm text-ink-gray-6">
               No optional add-ons are available for this event.
@@ -354,22 +375,31 @@ function formatPrice(price?: number) {
         </div>
 
         <!-- Right column -->
-        <aside class="min-w-0 space-y-6 lg:sticky lg:top-20 lg:self-start">
+        <aside class="min-w-0 space-y-5 lg:sticky lg:top-20 lg:self-start">
           <!-- Tickets -->
-          <section class="rounded-xl border border-outline-gray-2 bg-surface-white p-6">
-            <div class="mb-5 flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-md bg-[#EFF6FF] text-[#2563EB]">
-                <Icon icon="lucide-ticket" class="h-4 w-4" />
-              </span>
-              <div>
-                <p class="text-xs font-semibold uppercase tracking-wider text-ink-gray-5">Admission</p>
-                <h2 class="text-lg font-semibold text-ink-gray-9">Available tickets</h2>
+          <section class="space-y-3 rounded-6 border border-outline-gray-1 bg-surface-base p-4 sm:p-5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="flex size-9 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-6">
+                  <Icon icon="lucide-ticket" class="size-4" />
+                </span>
+                <div>
+                  <h2 class="text-lg-semibold text-ink-gray-9">Available tickets</h2>
+                  <p class="mt-0.5 text-xs text-ink-gray-5">Choose a ticket to continue</p>
+                </div>
               </div>
+              <Badge
+                v-if="ticketList.length"
+                :label="String(ticketList.length)"
+                theme="gray"
+                variant="subtle"
+                size="sm"
+              />
             </div>
 
-            <div v-if="bookingOptions.loading" role="status" class="animate-pulse space-y-3">
-              <div v-for="row in 2" :key="row" class="h-24 rounded-lg bg-surface-gray-2"></div>
-              <span class="sr-only">Loading tickets</span>
+            <div v-if="bookingOptions.loading" role="status" aria-busy="true" class="flex items-center gap-2 py-4 text-sm text-ink-gray-5">
+              <Spinner class="size-4" />
+              Loading tickets…
             </div>
 
             <Alert
@@ -389,33 +419,35 @@ function formatPrice(price?: number) {
               </template>
             </Alert>
 
-            <ul v-else-if="ticketList.length" class="space-y-3">
-              <li
-                v-for="ticket in ticketList"
-                :key="ticket.name"
-                class="space-y-3 rounded-lg border border-outline-gray-2 p-4"
-              >
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0 space-y-1">
-                    <h3 class="text-sm font-semibold text-ink-gray-9">{{ ticket.ticket_name }}</h3>
-                    <p v-if="ticket.ticket_description" class="text-sm text-ink-gray-6">
-                      {{ ticket.ticket_description }}
-                    </p>
-                  </div>
-                  <strong class="shrink-0 text-base font-semibold text-ink-gray-9">
-                    {{ formatPrice(ticket.ticket_price) }}
-                  </strong>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  <Badge :label="`Capacity ${ticket.ticket_capacity}`" theme="blue" variant="subtle" />
-                  <Badge
-                    :label="ticket.available_tickets > 0 ? `${ticket.available_tickets} available` : 'Sold out'"
-                    :theme="ticket.available_tickets > 0 ? 'green' : 'red'"
-                    variant="subtle"
-                  />
-                </div>
-              </li>
-            </ul>
+            <List v-else-if="ticketList.length" :columns="['minmax(0,1fr)', 'auto']" class="list-row-px-3">
+              <ListRows :items="ticketList" v-slot="{ item: ticket }">
+                <ListRow :value="ticket.name">
+                  <ListCell>
+                    <div class="min-w-0 space-y-2 py-2">
+                      <div class="space-y-1">
+                        <p class="text-sm-medium text-ink-gray-9">{{ ticket.ticket_name }}</p>
+                        <p v-if="ticket.ticket_description" class="text-sm text-ink-gray-6">
+                          {{ ticket.ticket_description }}
+                        </p>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        <Badge :label="`Capacity ${ticket.ticket_capacity}`" theme="gray" variant="subtle" />
+                        <Badge
+                          :label="ticket.available_tickets > 0 ? `${ticket.available_tickets} available` : 'Sold out'"
+                          :theme="ticket.available_tickets > 0 ? 'green' : 'red'"
+                          variant="subtle"
+                        />
+                      </div>
+                    </div>
+                  </ListCell>
+                  <ListCell class="justify-end">
+                    <span class="text-sm-medium text-ink-gray-9">
+                      {{ formatPrice(ticket.ticket_price) }}
+                    </span>
+                  </ListCell>
+                </ListRow>
+              </ListRows>
+            </List>
 
             <p v-else class="text-sm text-ink-gray-6">
               No tickets are available for this event yet.
@@ -423,14 +455,14 @@ function formatPrice(price?: number) {
           </section>
 
           <!-- Booking CTA -->
-          <section class="space-y-4 rounded-xl border border-outline-gray-2 bg-surface-white p-6">
+          <section class="space-y-4 rounded-6 border border-outline-gray-1 bg-surface-base p-4">
             <div class="flex items-start gap-3">
-              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-gray-9 text-ink-white">
-                <Icon icon="lucide-sparkles" class="h-4 w-4" />
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-6">
+                <Icon icon="lucide-sparkles" class="size-4" />
               </span>
               <div>
-                <h2 class="text-lg font-semibold text-ink-gray-9">Ready to join?</h2>
-                <p class="mt-1 text-sm text-ink-gray-6">
+                <h2 class="text-lg-semibold text-ink-gray-9">Ready to join?</h2>
+                <p class="mt-1.5 text-p-sm text-ink-gray-6">
                   Book your ticket to reserve a place at {{ eventData.event_title }}.
                 </p>
               </div>
@@ -476,7 +508,7 @@ function formatPrice(price?: number) {
 }
 
 .event-description :deep(a) {
-  color: var(--ink-blue-3);
+  color: var(--ink-blue-link);
   text-decoration: underline;
 }
 </style>

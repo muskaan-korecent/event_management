@@ -4,13 +4,18 @@ import {
   Avatar,
   Badge,
   Button,
+  FormControl,
   Icon,
-  Select,
+  PageHeader,
+  PageHeaderTitle,
+  Skeleton,
   createResource,
   toast,
 } from 'frappe-ui'
 import { BarChart, ChartCard, DonutChart, NumberCard } from 'frappe-ui/charts'
+import { List, ListCell, ListHeader, ListHeaderCell, ListRow, ListRows } from 'frappe-ui/list'
 import { computed, ref, watch } from 'vue'
+import SignOutButton from '../components/SignOutButton.vue'
 
 const selectedEvent = ref('')
 
@@ -64,17 +69,17 @@ const metrics = computed(() => [
     title: 'Total registrations',
     value: Number(data.value.total_registrations || 0),
     icon: 'lucide-ticket-check',
-    iconClass: 'bg-blue-400/10 text-blue-300',
+    iconClass: 'bg-surface-blue-2 text-ink-blue-7',
   },
   {
     key: 'checked-in',
     title: 'Checked in',
     value: Number(data.value.checked_in || 0),
     icon: 'lucide-circle-check',
-    iconClass: 'bg-emerald-400/10 text-emerald-300',
+    iconClass: 'bg-surface-blue-2 text-ink-blue-7',
     progress: {
       value: Number(data.value.attendance_percentage || 0),
-      color: '#34d399',
+      color: 'var(--ink-blue-6)',
     },
   },
   {
@@ -82,7 +87,7 @@ const metrics = computed(() => [
     title: 'Not checked in',
     value: Number(data.value.not_checked_in || 0),
     icon: 'lucide-clock-3',
-    iconClass: 'bg-amber-400/10 text-amber-300',
+    iconClass: 'bg-surface-gray-1 text-ink-gray-6',
   },
   {
     key: 'attendance',
@@ -90,18 +95,18 @@ const metrics = computed(() => [
     value: Number(data.value.attendance_percentage || 0),
     suffix: '%',
     icon: 'lucide-chart-no-axes-column-increasing',
-    iconClass: 'bg-violet-400/10 text-violet-300',
+    iconClass: 'bg-surface-blue-2 text-ink-blue-7',
   },
 ])
 
 const eventSeries = {
-  checked_in: { label: 'Checked in', color: '#34d399' },
-  not_checked_in: { label: 'Not checked in', color: '#fbbf24' },
+  checked_in: { label: 'Checked in', color: 'var(--ink-blue-6)' },
+  not_checked_in: { label: 'Not checked in', color: 'var(--ink-gray-4)' },
 }
 
 const attendanceColors = {
-  'Checked In': '#34d399',
-  'Not Checked In': '#fbbf24',
+  'Checked In': 'var(--ink-blue-6)',
+  'Not Checked In': 'var(--ink-gray-4)',
 }
 
 watch(selectedEvent, (event) => {
@@ -155,25 +160,26 @@ function exportAttendees() {
 </script>
 
 <template>
-  <div class="checkin-report-page min-h-screen bg-[#09090b] text-zinc-100" data-theme="dark">
-    <header class="checkin-report-header sticky top-0 z-50 border-b border-white/[0.08] bg-[#09090b]/95 backdrop-blur">
-      <div class="checkin-report-header-content mx-auto flex h-[4.5rem] w-full max-w-7xl items-center justify-between px-4 sm:px-6">
+  <div class="checkin-report-page min-h-screen bg-surface-gray-1 text-ink-gray-9">
+    <PageHeader class="checkin-report-header sticky top-0 z-50 !min-h-[72px] !border-outline-gray-2 !bg-surface-base !px-4 sm:!px-6">
+      <div class="checkin-report-page-header mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400 ring-1 ring-inset ring-blue-400/20">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-blue-2 text-ink-blue-7">
             <Icon icon="lucide-scan-line" class="h-5 w-5" />
           </span>
-          <div class="leading-tight">
-            <p class="text-sm font-semibold tracking-wide text-zinc-100">Event Management</p>
-            <p class="mt-1 text-xs text-zinc-500">Organizer workspace</p>
+          <div>
+            <PageHeaderTitle title="Event Management" />
+            <p class="mt-0.5 text-xs text-ink-gray-5">Organizer workspace</p>
           </div>
         </div>
-        <div class="checkin-report-header-actions flex items-center gap-2">
+        <div class="checkin-report-header-actions flex items-center gap-3">
+          <Badge label="Organizer" theme="blue" variant="subtle" class="max-sm:hidden" />
           <Button
             label="Refresh"
             icon-left="lucide-refresh-cw"
             variant="outline"
             theme="gray"
-            class="!h-9 !border-white/10 !bg-white/[0.04] !text-zinc-200 hover:!bg-white/[0.08]"
+            class="!h-9"
             :loading="report.loading"
             @click="refreshReport"
           />
@@ -181,39 +187,36 @@ function exportAttendees() {
             label="Export CSV"
             icon-left="lucide-download"
             variant="solid"
-            theme="gray"
-            class="!h-9 !border-blue-500 !bg-blue-500 !text-white hover:!border-blue-400 hover:!bg-blue-400"
+            theme="blue"
+            class="!h-9"
             :disabled="report.loading"
             @click="exportAttendees"
           />
+          <SignOutButton class="!h-9" />
         </div>
       </div>
-    </header>
+    </PageHeader>
 
     <main class="checkin-report-main mx-auto w-full max-w-7xl flex-1 px-4 py-9 sm:px-6">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div class="space-y-2">
-          <p class="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">Operations</p>
-          <h1 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Check-in report</h1>
-          <p class="text-sm text-zinc-400">Track attendee arrivals and event attendance.</p>
+          <p class="text-xs font-semibold uppercase tracking-[0.16em] text-ink-blue-7">Operations</p>
+          <h1 class="text-2xl font-semibold tracking-tight text-ink-gray-9 sm:text-3xl">Check-in report</h1>
+          <p class="text-sm text-ink-gray-6">Track attendee arrivals and event attendance.</p>
         </div>
       </div>
 
-      <div class="checkin-report-filter flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#111113] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="text-sm text-zinc-500">
-          <span class="font-medium text-zinc-200">Report scope</span>
-          <span class="mx-1.5 text-zinc-600">·</span>
-          Choose an event or view all.
-        </div>
-        <div class="checkin-report-select w-full sm:w-72">
-          <Select
-            v-model="selectedEvent"
-            :options="eventOptions"
-            size="sm"
-            variant="subtle"
-            placeholder="All my events"
-          />
-        </div>
+      <div class="checkin-report-filter rounded-xl border border-outline-gray-2 bg-surface-base p-5 shadow-sm">
+        <FormControl
+          v-model="selectedEvent"
+          type="select"
+          label="Report scope"
+          description="Choose an event or view all."
+          :options="eventOptions"
+          size="sm"
+          variant="subtle"
+          placeholder="All my events"
+        />
       </div>
 
       <Alert
@@ -244,10 +247,11 @@ function exportAttendees() {
             :suffix="metric.suffix"
             :progress="metric.progress"
             :loading="report.loading"
+            class="organizer-metric"
           >
             <template #title-suffix>
               <span
-                class="flex h-8 w-8 items-center justify-center rounded-xl ring-1 ring-inset ring-white/[0.05]"
+                class="flex h-8 w-8 items-center justify-center rounded-xl"
                 :class="metric.iconClass"
               >
                 <Icon :icon="metric.icon" class="h-3.5 w-3.5" />
@@ -257,7 +261,7 @@ function exportAttendees() {
         </section>
 
         <section class="grid grid-cols-1 gap-3 lg:grid-cols-2" aria-label="Attendance charts">
-          <ChartCard class="checkin-report-chart">
+          <ChartCard class="organizer-chart-card h-80">
             <DonutChart
               title="Attendance breakdown"
               subtitle="Checked in compared with remaining registrations"
@@ -271,17 +275,17 @@ function exportAttendees() {
             >
               <template #empty>
                 <div class="flex flex-col items-center py-8 text-center">
-                  <span class="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-zinc-400">
+                  <span class="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-surface-gray-1 text-ink-gray-5">
                     <Icon icon="lucide-chart-pie" class="h-5 w-5" />
                   </span>
-                  <p class="text-sm font-medium text-zinc-200">No attendance data yet</p>
-                  <p class="mt-0.5 text-xs text-zinc-500">The chart will appear when attendees register.</p>
+                  <p class="text-sm font-medium text-ink-gray-8">No attendance data yet</p>
+                  <p class="mt-0.5 text-xs text-ink-gray-5">The chart will appear when attendees register.</p>
                 </div>
               </template>
             </DonutChart>
           </ChartCard>
 
-          <ChartCard class="checkin-report-chart">
+          <ChartCard class="organizer-chart-card h-80">
             <BarChart
               title="Check-ins by event"
               subtitle="Checked in and remaining attendees"
@@ -296,103 +300,104 @@ function exportAttendees() {
             >
               <template #empty>
                 <div class="flex flex-col items-center py-8 text-center">
-                  <span class="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-zinc-400">
+                  <span class="mb-2 flex h-11 w-11 items-center justify-center rounded-xl bg-surface-gray-1 text-ink-gray-5">
                     <Icon icon="lucide-calendar-x" class="h-5 w-5" />
                   </span>
-                  <p class="text-sm font-medium text-zinc-200">No event registrations yet</p>
-                  <p class="mt-0.5 text-xs text-zinc-500">Event check-in totals will appear here.</p>
+                  <p class="text-sm font-medium text-ink-gray-8">No event registrations yet</p>
+                  <p class="mt-0.5 text-xs text-ink-gray-5">Event check-in totals will appear here.</p>
                 </div>
               </template>
             </BarChart>
           </ChartCard>
         </section>
 
-        <section class="checkin-report-table overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111113]">
-          <div class="flex items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-4 sm:px-5">
+        <section class="checkin-report-table overflow-hidden rounded-xl border border-outline-gray-2 bg-surface-base">
+          <div class="flex items-center justify-between gap-3 border-b border-outline-gray-2 px-5 py-5 sm:px-6">
             <div>
-              <h2 class="text-base font-semibold text-zinc-100">Attendee details</h2>
-              <p class="mt-1 text-xs text-zinc-500">Registration status and check-in times</p>
+              <h2 class="text-base font-semibold text-ink-gray-9">Attendee details</h2>
+              <p class="mt-1 text-sm text-ink-gray-5">Registration status and check-in times</p>
             </div>
             <Badge
               :label="`${formatCount(data.total_registrations || 0)} registrations`"
               theme="gray"
               variant="subtle"
-              class="!h-6 !border !border-white/[0.08] !bg-white/[0.04] !px-2.5 !text-zinc-300"
+              class="!h-6 !border !border-outline-gray-2 !bg-surface-gray-1 !px-2.5 !text-ink-gray-7"
             />
           </div>
 
-          <div v-if="report.loading" role="status" class="divide-y divide-white/[0.06]">
-            <div v-for="row in 5" :key="row" class="flex items-center gap-3 px-4 py-3">
-              <div class="h-9 w-9 animate-pulse rounded-full bg-white/[0.08]"></div>
+          <div v-if="report.loading" role="status" class="divide-y divide-outline-gray-1">
+            <div v-for="row in 5" :key="row" class="flex items-center gap-3 px-5 py-4">
+              <Skeleton class="h-9 w-9 rounded-full" />
               <div class="flex-1 space-y-1.5">
-                <div class="h-3 w-1/3 animate-pulse rounded bg-white/[0.08]"></div>
-                <div class="h-2.5 w-1/4 animate-pulse rounded bg-white/[0.05]"></div>
+                <Skeleton class="h-3 w-1/3 rounded" />
+                <Skeleton class="h-2.5 w-1/4 rounded" />
               </div>
             </div>
             <span class="sr-only">Loading attendees</span>
           </div>
 
           <div v-else-if="attendees.length" class="overflow-x-auto">
-            <table class="checkin-report-attendee-table w-full min-w-[640px] text-sm">
-              <thead class="border-b border-white/[0.07] bg-white/[0.025]">
-                <tr class="text-left text-xs font-medium uppercase tracking-wide text-zinc-500">
-                  <th class="px-4 py-2.5">Attendee</th>
-                  <th class="px-4 py-2.5">Event</th>
-                  <th class="px-4 py-2.5">Status</th>
-                  <th class="px-4 py-2.5">Check-in time</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-white/[0.06]">
-                <tr
-                  v-for="attendee in attendees"
-                  :key="attendee.name"
-                  class="transition-colors hover:bg-white/[0.035]"
-                >
-                  <td class="px-4 py-3">
+            <List
+              :columns="['minmax(0, 1.5fr)', 'minmax(0, 1.1fr)', '9rem', '11rem']"
+              class="checkin-report-attendee-list min-w-[640px] text-sm"
+            >
+              <ListHeader>
+                <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                  Attendee
+                </ListHeaderCell>
+                <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                  Event
+                </ListHeaderCell>
+                <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                  Status
+                </ListHeaderCell>
+                <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                  Check-in time
+                </ListHeaderCell>
+              </ListHeader>
+              <ListRows :items="attendees" row-key="name" v-slot="{ item: attendee }">
+                <ListRow :value="attendee.name" class="min-h-14 py-2.5 transition-colors hover:bg-surface-gray-1">
+                  <ListCell class="gap-2.5">
                     <div class="flex items-center gap-2.5">
                       <Avatar
                         :label="attendee.attendee_name || '?'"
                         size="md"
                         theme="blue"
-                        class="!bg-blue-400/10 !text-blue-300 ring-1 ring-inset ring-blue-300/10"
                       />
                       <div class="min-w-0">
-                        <p class="truncate text-sm font-medium text-zinc-100">
+                        <p class="truncate text-sm font-medium leading-5 text-ink-gray-9">
                           {{ attendee.attendee_name || 'Unknown attendee' }}
                         </p>
-                        <p class="truncate text-xs text-zinc-500">
+                        <p class="truncate text-xs leading-4 text-ink-gray-5">
                           {{ attendee.attendee_email }}
                         </p>
                       </div>
                     </div>
-                  </td>
-                  <td class="px-4 py-3 text-sm text-zinc-300">
+                  </ListCell>
+                  <ListCell class="text-sm text-ink-gray-7">
                     {{ eventTitle(attendee.event) }}
-                  </td>
-                  <td class="px-4 py-3">
+                  </ListCell>
+                  <ListCell>
                     <Badge
                       :label="attendee.registration_status"
-                      :theme="attendee.registration_status === 'Checked In' ? 'green' : 'amber'"
+                      :theme="attendee.registration_status === 'Checked In' ? 'blue' : 'gray'"
                       variant="subtle"
-                      :class="attendee.registration_status === 'Checked In'
-                        ? '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300'
-                        : '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300'"
                     />
-                  </td>
-                  <td class="px-4 py-3 text-sm text-zinc-500">
+                  </ListCell>
+                  <ListCell class="text-sm text-ink-gray-5">
                     {{ formatDate(attendee.checkin_time) }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                  </ListCell>
+                </ListRow>
+              </ListRows>
+            </List>
           </div>
 
           <div v-else class="flex flex-col items-center px-4 py-12 text-center">
-            <span class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.04] text-zinc-400">
+            <span class="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-surface-gray-1 text-ink-gray-5">
               <Icon icon="lucide-users-round" class="h-5 w-5" />
             </span>
-            <p class="text-sm font-medium text-zinc-200">No attendee registrations found</p>
-            <p class="mt-1 text-xs text-zinc-500">Try selecting a different event or check back later.</p>
+            <p class="text-sm font-medium text-ink-gray-8">No attendee registrations found</p>
+            <p class="mt-1 text-xs text-ink-gray-5">Try selecting a different event or check back later.</p>
           </div>
         </section>
       </template>

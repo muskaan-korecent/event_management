@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Alert, Badge, Button, Icon, createResource } from 'frappe-ui'
-import { useRoute } from 'vue-router'
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  Icon,
+  PageHeader,
+  PageHeaderTitle,
+  Spinner,
+  createResource,
+} from 'frappe-ui'
+import { useRoute, useRouter } from 'vue-router'
+import SignOutButton from '../components/SignOutButton.vue'
 
 const route = useRoute()
+const router = useRouter()
 const registrationName = String(route.params.name)
 
 const registration = createResource({
@@ -27,12 +39,19 @@ interface TicketDetails {
 }
 
 const data = computed(() => registration.data as TicketDetails | null)
-const hasQrCode = computed(() => Boolean(data.value?.qr_code_data))
 const isConfirmed = computed(() =>
   Boolean(data.value && ['Confirmed', 'Checked In'].includes(data.value.registration_status))
 )
 const isCancelled = computed(() => data.value?.registration_status === 'Cancelled')
-const qrImage = computed(() => data.value?.qr_code_data || '')
+const qrImage = computed(() => {
+  const raw = data.value?.qr_code_data?.trim() || ''
+  if (/^(data:|https?:|\/files\/|\/private\/files\/)/.test(raw)) return raw
+  if (raw.startsWith('iVBOR')) return `data:image/png;base64,${raw}`
+  if (/^(<svg|<\?xml)/.test(raw)) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw)}`
+  }
+  return ''
+})
 
 const statusTheme = computed(() => {
   if (isConfirmed.value) return 'green'
@@ -41,16 +60,15 @@ const statusTheme = computed(() => {
 })
 
 const details = computed(() => {
-  if (!data.value) return []
+  const d = data.value
+  if (!d) return []
   return [
-    { label: 'Attendee name', value: data.value.attendee_name, icon: 'lucide-user-round' },
-    { label: 'Email address', value: data.value.attendee_email, icon: 'lucide-mail' },
-    { label: 'Phone number', value: data.value.attendee_phone, icon: 'lucide-phone' },
-    { label: 'Ticket type', value: data.value.ticket_type, icon: 'lucide-ticket' },
-    { label: 'Ticket price', value: formatPrice(data.value.ticket_price), icon: 'lucide-tag' },
-    { label: 'Total amount', value: formatPrice(data.value.total_amount), icon: 'lucide-credit-card' },
-    { label: 'Registration ID', value: data.value.name, icon: 'lucide-hash' },
-    { label: 'Payment status', value: data.value.payment_status, icon: 'lucide-shield-check' }
+    { label: 'Ticket type', value: d.ticket_type, icon: 'lucide-ticket' },
+    { label: 'Pass no.', value: d.name, icon: 'lucide-hash' },
+    { label: 'Phone', value: d.attendee_phone, icon: 'lucide-phone' },
+    { label: 'Ticket price', value: formatPrice(d.ticket_price), icon: 'lucide-tag' },
+    { label: 'Total amount', value: formatPrice(d.total_amount), icon: 'lucide-credit-card' },
+    { label: 'Payment', value: d.payment_status, icon: 'lucide-shield-check' },
   ]
 })
 
@@ -64,119 +82,99 @@ function downloadTicket() {
 </script>
 
 <template>
-  <div class="flex min-h-screen flex-col bg-surface-gray-2 pb-12">
-    <!-- Header -->
-    <header class="border-b border-outline-gray-2 bg-surface-white">
-      <div class="mx-auto flex h-16 max-w-4xl items-center gap-3 px-4 sm:px-6">
-        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-gray-9 text-ink-white shadow-sm">
-          <Icon icon="lucide-calendar-days" class="h-4 w-4" />
-        </span>
-        <div class="leading-tight">
-          <p class="text-sm font-semibold text-ink-gray-9">Event Management</p>
-          <p class="text-xs text-ink-gray-5">Attendee portal</p>
-        </div>
+  <div class="min-h-screen bg-surface-gray-1 print:bg-surface-white">
+    <PageHeader class="bg-surface-base print:hidden">
+      <PageHeaderTitle title="Event pass" />
+      <div class="flex items-center gap-2">
+        <Button
+          label="My registrations"
+          icon-left="lucide-ticket"
+          variant="ghost"
+          @click="router.push('/my-registrations')"
+        />
+        <SignOutButton />
       </div>
-    </header>
+    </PageHeader>
 
-    <!-- Main Content -->
-    <main class="mx-auto mt-8 w-full max-w-3xl px-4 sm:px-6">
-      <!-- Loading -->
-      <div v-if="registration.loading" class="flex flex-col items-center justify-center gap-4 py-24 text-ink-gray-5">
-        <Icon icon="lucide-loader-2" class="h-8 w-8 animate-spin text-ink-blue-3" />
-        <p class="text-sm">Loading your ticket...</p>
+    <main class="mx-auto w-full max-w-4xl px-4 py-10">
+      <div v-if="registration.loading" class="flex justify-center py-16">
+        <Spinner class="size-5" />
       </div>
 
-      <!-- Error -->
-      <Alert v-else-if="registration.error" title="Unable to load your ticket" theme="red">
-        <template #description>
-          <p>Please try again or contact the organizer.</p>
-        </template>
-        <template #actions>
-          <Button label="Try again" icon-left="lucide-refresh-cw" size="sm" variant="outline" @click="registration.reload()" />
-        </template>
-      </Alert>
+      <Alert
+        v-else-if="registration.error"
+        title="Unable to load your pass"
+        description="Please try again or contact the organizer."
+        theme="red"
+        :primary-action="{ label: 'Try again', onClick: () => registration.reload() }"
+      />
 
-      <!-- Ticket -->
-      <article v-else-if="data" class="overflow-hidden rounded-2xl border border-outline-gray-2 bg-surface-white shadow-sm">
-        
-        <!-- Ticket Header -->
-        <header class="border-b border-outline-gray-2 bg-surface-gray-9 p-6 sm:p-8 text-ink-white">
-          <div class="flex items-center gap-4">
-            <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-blue-4 text-ink-white">
-              <Icon icon="lucide-ticket" class="h-6 w-6" />
-            </span>
-            <div>
-              <Badge label="Your event pass" theme="blue" variant="subtle" />
-              <h1 class="mt-1 text-2xl font-bold tracking-tight">Your Event Pass</h1>
-              <p class="text-sm text-ink-gray-4">Present this ticket at the entrance.</p>
-            </div>
+      <article
+        v-else-if="data"
+        class="overflow-hidden rounded-8 border border-outline-gray-2 bg-surface-base shadow-sm print:shadow-none"
+      >
+        <header class="flex flex-wrap items-center justify-between gap-4 border-b border-outline-gray-2 p-6 sm:p-8">
+          <div class="min-w-0">
+            <p class="text-sm-medium text-ink-gray-5">Event pass</p>
+            <h1 class="mt-2 break-words text-7xl-bold text-ink-gray-9">{{ data.event }}</h1>
           </div>
+          <Badge :label="data.registration_status" :theme="statusTheme" size="lg" />
         </header>
 
-        <!-- Ticket Body -->
-        <section class="space-y-6 p-6 sm:p-8">
-          
-          <!-- Status & Event -->
-          <div class="flex flex-col gap-4 border-b border-outline-gray-2 pb-6 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p class="text-xs font-semibold uppercase tracking-wider text-ink-gray-5">Event</p>
-              <h2 class="text-xl font-bold text-ink-gray-9">{{ data.event }}</h2>
-            </div>
-            <Badge :label="data.registration_status" :theme="statusTheme" variant="subtle" size="lg" />
-          </div>
-
-          <!-- Details Grid -->
-          <dl class="grid gap-3 sm:grid-cols-2">
-            <div v-for="item in details" :key="item.label" class="flex gap-3 rounded-lg border border-outline-gray-2 bg-surface-gray-1 p-3">
-              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-blue-1 text-ink-blue-3">
-                <Icon :icon="item.icon" class="h-4 w-4" />
-              </span>
+        <div class="flex flex-col md:flex-row print:flex-row">
+          <section class="min-w-0 flex-1 p-6 sm:p-8">
+            <div class="flex items-center gap-4">
+              <Avatar :label="data.attendee_name" size="3xl" />
               <div class="min-w-0">
-                <dt class="text-xs font-medium text-ink-gray-5">{{ item.label }}</dt>
-                <dd class="mt-0.5 truncate text-sm font-semibold text-ink-gray-9">{{ item.value }}</dd>
+                <p class="break-words text-3xl-semibold text-ink-gray-9">{{ data.attendee_name }}</p>
+                <p class="mt-1 break-all text-base text-ink-gray-5">{{ data.attendee_email }}</p>
               </div>
             </div>
-          </dl>
 
-          <!-- QR Code -->
-          <section class="flex flex-col items-center rounded-xl border border-outline-gray-2 bg-surface-gray-1 p-6 text-center">
-            <template v-if="hasQrCode">
-              <h3 class="text-lg font-bold text-ink-gray-9">Entry QR Code</h3>
-              <p class="mt-1 text-sm text-ink-gray-5" v-if="isConfirmed">Present this at the event entrance.</p>
-              
-              <div class="my-4 flex justify-center" v-if="isConfirmed">
-                <img v-if="qrImage" :src="qrImage" alt="Event entry QR code" class="h-48 w-48 rounded-lg bg-surface-white p-2 shadow-sm" />
-                <Alert v-else title="QR code unavailable" description="Please contact the organizer." theme="amber" class="w-full text-left" />
+            <dl class="mt-8 grid grid-cols-1 gap-x-6 gap-y-7 sm:grid-cols-2">
+              <div v-for="item in details" :key="item.label" class="flex min-w-0 gap-3">
+                <Icon :icon="item.icon" class="size-5 shrink-0 text-ink-gray-5" />
+                <div class="min-w-0">
+                  <dt class="text-sm text-ink-gray-5">{{ item.label }}</dt>
+                  <dd class="mt-1 break-words text-lg-medium text-ink-gray-9">{{ item.value || 'Not provided' }}</dd>
+                </div>
               </div>
-              
-              <Alert v-else-if="isCancelled" title="Registration cancelled" description="This QR code will not be accepted for entry." theme="red" class="w-full text-left" />
-              <Alert v-else title="Entry subject to approval" description="This QR code is displayed regardless of status. Entry is subject to approval." theme="amber" class="w-full text-left" />
-
-              <p class="mt-4 flex items-center justify-center gap-1.5 text-xs font-medium text-ink-gray-5">
-                <Icon icon="lucide-shield-check" class="h-3.5 w-3.5" /> Keep this ticket safe.
-              </p>
-            </template>
-
-            <template v-else>
-              <Icon icon="lucide-clock-3" class="mb-2 h-8 w-8 text-ink-gray-4" />
-              <h3 class="text-lg font-bold text-ink-gray-9">QR Code Unavailable</h3>
-              <p class="mt-1 text-sm text-ink-gray-5">The QR image could not be loaded. Refresh or contact the organizer.</p>
-              <Button label="Refresh ticket" icon-left="lucide-refresh-cw" variant="outline" class="mt-4" @click="registration.reload()" />
-            </template>
+            </dl>
           </section>
 
-          <!-- Footer Action -->
-          <div class="border-t border-outline-gray-2 pt-6 text-center">
-            <p class="mb-4 text-sm text-ink-gray-5">Registration ID: <span class="font-mono font-semibold text-ink-gray-9">{{ data.name }}</span></p>
-            <Button v-if="qrImage" label="Download / Print Ticket" icon-left="lucide-download" variant="solid" theme="gray" size="lg" class="w-full sm:w-auto" @click="downloadTicket" />
-          </div>
-
-        </section>
+          <aside
+            class="flex flex-col items-center justify-center gap-4 border-t border-dashed border-outline-gray-3 p-6 text-center sm:p-8 md:w-80 md:shrink-0 md:border-l md:border-t-0 print:border-l print:border-t-0"
+          >
+            <Alert
+              v-if="isCancelled"
+              title="Pass cancelled"
+              description="Not valid for entry."
+              theme="red"
+              class="w-full text-left"
+            />
+            <template v-else-if="qrImage">
+              <div class="rounded-6 border border-outline-gray-2 bg-surface-white p-3">
+                <img :src="qrImage" alt="Entry QR code" class="size-52 object-contain" />
+              </div>
+              <p class="text-base-medium text-ink-gray-8">
+                {{ isConfirmed ? 'Scan at entry' : 'Entry is subject to approval' }}
+              </p>
+              <Button
+                label="Download pass"
+                icon-left="lucide-download"
+                variant="solid"
+                size="lg"
+                class="w-full print:hidden"
+                @click="downloadTicket"
+              />
+            </template>
+            <template v-else>
+              <p class="text-sm text-ink-gray-5">QR code unavailable</p>
+              <Button label="Refresh" @click="registration.reload()" />
+            </template>
+          </aside>
+        </div>
       </article>
-
-      <p class="mt-8 text-center text-sm text-ink-gray-5">
-        Please keep your ticket ready when arriving at the event.
-      </p>
     </main>
   </div>
 </template>

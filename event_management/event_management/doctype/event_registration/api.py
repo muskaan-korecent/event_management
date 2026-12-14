@@ -151,8 +151,6 @@ def register_for_event(attendee=None, event=None, ticket_type=None, addons=None,
 		registration.generate_qr_image()
 
 	return {
-		"success": True,
-		"message": "Registration created successfully.",
 		"name": registration.name,
 	}
 
@@ -343,8 +341,6 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 		frappe.throw("Ticket bookings must have a positive total amount.")
 
 	return {
-		"success": True,
-		"message": "Tickets booked successfully.",
 		"registration_names": [registration.name for registration in created_registrations],
 		"total_tickets": len(attendees),
 		"total_amount": total_amount,
@@ -410,8 +406,6 @@ def create_ticket_payment_order(registration_names):
 		)
 
 	return {
-		"success": True,
-		"message": "Payment order created successfully.",
 		"order_id": order["id"],
 		"key_id": settings.api_key,
 		"amount": amount,
@@ -499,7 +493,7 @@ def verify_ticket_payment(
 	):
 		frappe.throw("Razorpay has not authorized the full payment for this booking.")
 	if already_paid:
-		return {"success": True, "message": "Payment has already been verified."}
+		return
 
 	_lock_and_check_ticket_capacity(registrations)
 
@@ -523,8 +517,6 @@ def verify_ticket_payment(
 		registration.save(ignore_permissions=True)
 		_ensure_registration_qr(registration)
 		_queue_paid_registration_emails(registration)
-
-	return {"success": True, "message": "Payment verified and tickets confirmed."}
 
 
 @frappe.whitelist()
@@ -644,8 +636,6 @@ def mark_ticket_group_paid(registration_names):
 		registration.save(ignore_permissions=True)
 		_ensure_registration_qr(registration)
 		_queue_paid_registration_emails(registration)
-
-	return {"success": True, "message": "All tickets in the booking are confirmed."}
 
 
 @frappe.whitelist()

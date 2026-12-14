@@ -4,21 +4,21 @@ import {
   Alert,
   Avatar,
   Badge,
-  Breadcrumbs,
   Button,
-  Divider,
+  FormControl,
   Icon,
   LoadingText,
+  PageHeader,
+  PageHeaderTitle,
   Spinner,
-  TextInput,
   Tooltip,
   createResource
 } from 'frappe-ui'
+import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
 import { Html5Qrcode } from 'html5-qrcode' 
+import SignOutButton from '../components/SignOutButton.vue'
 
 interface AttendeeDetails {
-  success: boolean
-  message: string
   attendee_name: string
   attendee_email: string
   registration_id: string
@@ -29,24 +29,26 @@ interface AttendeeDetails {
   checkin_time: string | null
 }
 
+interface ManualAttendee {
+  name: string
+  attendee_name?: string
+  attendee_email?: string
+  registration_status: string
+  payment_status: string
+}
+
 const cameraStarted = ref(false)
 const loading = ref(false)
 const message = ref('Click Start Camera to scan tickets.')
-const messageType = ref('info')
+const messageType = ref<'info' | 'success' | 'error'>('info')
 const attendee = ref<AttendeeDetails | null>(null)
 const manualSearchText = ref('')
 const manualSearchLoading = ref(false) 
 const manualCheckLoading = ref('')
-const manualResults = ref<any[]>([])
+const manualResults = ref<ManualAttendee[]>([])
 const manualSearchPerformed = ref(false)
 
-const breadcrumbs = [   
-  { label: 'Events', route: '/events' },
-  { label: 'Check-in' }
-]
-
 const messageTheme = computed(() => {
-  if (messageType.value === 'success') return 'green'
   if (messageType.value === 'error') return 'red' 
   return 'blue'
 })
@@ -62,8 +64,8 @@ const checkIn = createResource({
 
   onSuccess(result: AttendeeDetails) {
     loading.value = false
-    message.value = result.message
-    messageType.value = result.success ? 'success' : 'error'
+    message.value = 'Check-in successful!'
+    messageType.value = 'success'
     attendee.value = result
     stopCamera()
   },
@@ -84,7 +86,7 @@ const searchAttendees = createResource({
     return params
   },
 
-  onSuccess(results: any[]) {
+  onSuccess(results: ManualAttendee[]) {
     manualSearchLoading.value = false
     manualResults.value = results || []
     manualSearchPerformed.value = true
@@ -107,10 +109,10 @@ const manualCheckIn = createResource({
     return params
   },
 
-  onSuccess(result: { success: boolean; message: string } | string) {
+  onSuccess() {
     manualCheckLoading.value = ''
     attendee.value = null
-    message.value = typeof result === 'string' ? result : result.message
+    message.value = 'Check-in successful!'
     messageType.value = 'success'
     stopCamera()
     searchAttendees.submit({ search_text: manualSearchText.value.trim() })
@@ -205,7 +207,7 @@ async function stopCamera() {
 
 function statusTheme(status: string) {
   if (status === 'Cancelled') return 'red'
-  return ['Confirmed', 'Checked In'].includes(status) ? 'green' : 'amber'
+  return ['Confirmed', 'Checked In'].includes(status) ? 'blue' : 'gray'
 }
 
 onBeforeUnmount(() => {
@@ -216,282 +218,244 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="gate-scanner-page">
-    <div class="gate-scanner-content">
-      <Breadcrumbs :items="breadcrumbs" />
-
-      <div class="gate-scanner-layout">
-        <!-- Header -->
-        <header class="gate-scanner-header">
-          <div></div>
-          <div></div>
-
+  <div class="gate-scanner-page min-h-screen bg-surface-gray-1 text-ink-gray-9">
+    <PageHeader class="gate-scanner-page-header sticky top-0 z-50 !min-h-[72px] !border-outline-gray-2 !bg-surface-base !px-4 sm:!px-6">
+      <div class="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface-blue-2 text-ink-blue-7">
+            <Icon icon="lucide-scan-line" class="h-5 w-5" />
+          </span>
           <div>
-            <span>
-              <Icon icon="lucide-scan-line" />
+            <PageHeaderTitle title="Event Management" />
+            <p class="mt-0.5 text-xs text-ink-gray-5">Organizer workspace</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <Badge label="Organizer" theme="blue" variant="subtle" class="max-sm:hidden" />
+          <SignOutButton />
+        </div>
+      </div>
+    </PageHeader>
+
+    <main class="gate-scanner-main mx-auto w-full max-w-7xl flex-1 px-4 py-9 sm:px-6">
+      <section class="space-y-2">
+        <p class="text-xs font-semibold uppercase tracking-[0.16em] text-ink-blue-7">Operations</p>
+        <h1 class="text-2xl font-semibold tracking-tight text-ink-gray-9 sm:text-3xl">
+          Gate check-in scanner
+        </h1>
+        <p class="text-sm text-ink-gray-6">
+          Scan attendee QR tickets or find an attendee by name or email.
+        </p>
+      </section>
+
+      <section class="gate-scanner-grid" aria-label="Check-in tools">
+        <div class="gate-scanner-panel gate-scanner-manual">
+          <div class="gate-scanner-panel-heading">
+            <span class="bg-surface-blue-2 text-ink-blue-7">
+              <Icon icon="lucide-user-search" class="h-5 w-5" />
             </span>
             <div>
-              <p>
-                Event Management
-              </p>
-              <h1>
-                Gate Check-in Scanner
-              </h1>
-              <p>
-                Scan attendee QR tickets to verify and check them in.
-              </p>
+              <h2>Manual check-in</h2>
+              <p>Search by attendee name or email.</p>
             </div>
           </div>
-        </header>
 
-        <section class="gate-scanner-grid">
-          <!-- MANUAL CHECK-IN -->
-          <div class="gate-scanner-panel gate-scanner-manual">
-            <div class="gate-scanner-panel-heading">
-              <span>
-                <Icon icon="lucide-user-search" />
-              </span>
-              <div>
-                <h2>Manual Check-in</h2>
-                <p>Search by attendee name or email.</p>
-              </div>
-            </div>
+          <form class="gate-scanner-search" @submit.prevent="handleManualSearch">
+            <FormControl
+              v-model="manualSearchText"
+              type="search"
+              label="Attendee name or email"
+              placeholder="Search attendees"
+              autocomplete="off"
+              size="sm"
+            />
+            <Button
+              type="submit"
+              label="Search"
+              icon-left="lucide-search"
+              variant="solid"
+              theme="blue"
+              class="!h-9"
+              :loading="manualSearchLoading"
+              :disabled="manualSearchLoading || manualSearchText.trim().length < 2"
+            />
+          </form>
 
-            <form class="gate-scanner-search" @submit.prevent="handleManualSearch">
-              <div>
-                <TextInput
-                  v-model="manualSearchText"
-                  type="search"
-                  placeholder="Attendee name or email"
-                  autocomplete="off"
-                />
-              </div>
-              <Button
-                type="submit"
-                label="Search"
-                icon-left="lucide-search"
-                variant="solid"
-                theme="gray"
-                :loading="manualSearchLoading"
-                :disabled="manualSearchLoading || manualSearchText.trim().length < 2"
-              />
-            </form>
-
-            <div v-if="manualResults.length" class="gate-scanner-results">
-              <div
-                v-for="registration in manualResults"
-                :key="registration.name"
-                class="gate-scanner-result"
-              >
-                <div>
-                  <Avatar
-                    :label="registration.attendee_name || '?'"
-                    size="xl"
-                    shape="circle"
-                    class="!bg-blue-400/10 !text-blue-300"
-                  />
-                  <div>
-                    <p>
-                      {{ registration.attendee_name || 'Unknown attendee' }}
-                    </p>
-                    <p>
-                      {{ registration.attendee_email || '-' }}
-                    </p>
-                    <div>
-                      <Badge
-                        :label="registration.registration_status"
-                        :theme="statusTheme(registration.registration_status)"
-                        variant="subtle"
-                        :class="{
-                          '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300': statusTheme(registration.registration_status) === 'green',
-                          '!border !border-red-400/15 !bg-red-400/[0.08] !text-red-300': statusTheme(registration.registration_status) === 'red',
-                          '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300': statusTheme(registration.registration_status) === 'amber',
-                        }"
-                      />
-                      <Badge
-                        :label="registration.payment_status"
-                        :theme="registration.payment_status === 'Paid' ? 'green' : 'amber'"
-                        variant="subtle"
-                        :class="registration.payment_status === 'Paid'
-                          ? '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300'
-                          : '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300'"
-                      />
-                      <Tooltip text="Registration ID">
-                        <span>{{ registration.name }}</span>
-                      </Tooltip>
+          <div v-if="manualResults.length" class="gate-scanner-results overflow-x-auto">
+            <List :columns="['minmax(0, 1fr)', 'auto']" class="min-w-[34rem] text-sm">
+              <ListRows :items="manualResults" row-key="name" v-slot="{ item: registration }">
+                <ListRow :value="registration.name" class="gate-scanner-result min-h-14 py-3">
+                  <ListCell class="gap-3">
+                    <Avatar
+                      :label="registration.attendee_name || '?'"
+                      size="lg"
+                      theme="blue"
+                    />
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium text-ink-gray-9">
+                        {{ registration.attendee_name || 'Unknown attendee' }}
+                      </p>
+                      <p class="truncate text-xs text-ink-gray-5">
+                        {{ registration.attendee_email || '-' }}
+                      </p>
+                      <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          :label="registration.registration_status"
+                          :theme="statusTheme(registration.registration_status)"
+                          variant="subtle"
+                        />
+                        <Badge
+                          :label="registration.payment_status"
+                          :theme="registration.payment_status === 'Paid' ? 'blue' : 'gray'"
+                          variant="subtle"
+                        />
+                        <Tooltip text="Registration ID">
+                          <span class="text-xs text-ink-gray-5">{{ registration.name }}</span>
+                        </Tooltip>
+                      </div>
                     </div>
-                  </div>
-                </div>
-
-                <Button
-                  :label="registration.registration_status === 'Checked In' ? 'Checked In' : 'Check In'"
-                  :icon-left="registration.registration_status === 'Checked In' ? 'lucide-check' : 'lucide-log-in'"
-                  variant="solid"
-                  theme="green"
-                  :loading="manualCheckLoading === registration.name"
-                  :disabled="registration.registration_status !== 'Confirmed' || !!manualCheckLoading"
-                  @click="handleManualCheckIn(registration.name)"
-                />
-              </div>
-            </div>
-
-            <div
-              v-else-if="manualSearchLoading"
-              class="gate-scanner-search-state"
-            >
-              <Spinner />
-              <LoadingText text="Searching..." />
-            </div>
-
-            <div
-              v-else-if="manualSearchPerformed"
-              class="gate-scanner-search-state"
-            >
-              <Icon icon="lucide-user-x" />
-              <p>No matching attendees found.</p>
-            </div>
-          </div>
-
-          <Divider />
-
-          <!-- QR SCANNER -->
-          <div class="gate-scanner-panel gate-scanner-camera">
-            <div class="gate-scanner-controls">
-              <Button
-                label="Start Camera"
-                icon-left="lucide-camera"
-                variant="solid"
-                theme="gray"
-                :disabled="cameraStarted || loading"
-                :loading="loading"
-                @click="startCamera"
-              />
-              <Button
-                label="Stop Camera"
-                icon-left="lucide-camera-off"
-                variant="subtle"
-                :disabled="!cameraStarted"
-                @click="stopCamera" 
-              />
-            </div>
-
-            <div class="gate-scanner-preview">
-              <div id="qr-reader"></div> 
-              <div
-                v-if="!cameraStarted" 
-                class="gate-scanner-placeholder"
-              >  
-                <Icon icon="lucide-qr-code" />
-                <p>Camera preview appears here</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Status message -->
-          <Alert
-            :class="[
-              'gate-scanner-message',
-              `gate-scanner-message-${messageType}`,
-            ]"
-            :title="message"
-            :theme="messageTheme"
-          />
-
-          <!-- Attendee details -->
-          <div
-            v-if="attendee"
-            class="gate-scanner-panel gate-scanner-attendee"
-          >
-            <div class="gate-scanner-attendee-header">
-              <span>
-                <Icon :icon="attendee.success ? 'lucide-check' : 'lucide-alert-triangle'" />
-              </span>
-              <div>
-                <h2>
-                  {{ attendee.success ? 'Check-in Successful' : 'Already Checked In' }}
-                </h2>
-                <p>{{ attendee.message }}</p>
-              </div>
-            </div>
-
-            <Divider />  
-
-            <div class="gate-scanner-attendee-details">
-              <div>
-                <Avatar
-                  :label="attendee.attendee_name"
-                  size="2xl"
-                  shape="circle"
-                  class="!bg-blue-400/10 !text-blue-300"
-                />
-                <div>
-                  <p>
-                    Attendee Details
-                  </p>
-                  <p>
-                    {{ attendee.attendee_name }}
-                  </p>
-                </div>
-              </div>
-
-              <dl class="gate-scanner-details-grid">
-                <div>
-                  <dt>Email Address</dt>
-                  <dd>{{ attendee.attendee_email }}</dd>
-                </div>
-                <div>
-                  <dt>Registration ID</dt>
-                  <dd>{{ attendee.registration_id }}</dd>
-                </div>
-                <div>
-                  <dt>Event</dt>
-                  <dd>{{ attendee.event }}</dd>
-                </div>
-                <div>
-                  <dt>Ticket Type</dt>
-                  <dd>{{ attendee.ticket_type }}</dd>
-                </div> 
-                <div>
-                  <dt>Payment Status</dt>
-                  <dd> 
-                    <Badge 
-                      :label="attendee.payment_status"
-                      :theme="attendee.payment_status === 'Paid' ? 'green' : 'amber'"
-                      variant="subtle"
-                      :class="attendee.payment_status === 'Paid'
-                        ? '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300'
-                        : '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300'"
+                  </ListCell>
+                  <ListCell class="justify-end">
+                    <Button
+                      :label="registration.registration_status === 'Checked In' ? 'Checked in' : 'Check in'"
+                      :icon-left="registration.registration_status === 'Checked In' ? 'lucide-check' : 'lucide-log-in'"
+                      variant="solid"
+                      theme="blue"
+                      :loading="manualCheckLoading === registration.name"
+                      :disabled="registration.registration_status !== 'Confirmed' || !!manualCheckLoading"
+                      @click="handleManualCheckIn(registration.name)"
                     />
-                  </dd>
-                </div>
-                <div>
-                  <dt>Registration Status</dt>
-                  <dd>
-                    <Badge
-                      :label="attendee.registration_status"
-                      :theme="statusTheme(attendee.registration_status)"
-                      variant="subtle"
-                      :class="{
-                        '!border !border-emerald-400/15 !bg-emerald-400/[0.08] !text-emerald-300': statusTheme(attendee.registration_status) === 'green',
-                        '!border !border-red-400/15 !bg-red-400/[0.08] !text-red-300': statusTheme(attendee.registration_status) === 'red',
-                        '!border !border-amber-400/15 !bg-amber-400/[0.08] !text-amber-300': statusTheme(attendee.registration_status) === 'amber',
-                      }"
-                    />
-                  </dd>  
-                </div>
-                <div>
-                  <dt>Check-in Time</dt>
-                  <dd>
-                    {{ attendee.checkin_time
-                      ? new Date(attendee.checkin_time).toLocaleString()
-                      : 'Not available' }}
-                  </dd>
-                </div>
-              </dl>
+                  </ListCell>
+                </ListRow>
+              </ListRows>
+            </List>
+          </div>
+
+          <div v-else-if="manualSearchLoading" class="gate-scanner-search-state" role="status">
+            <Spinner />
+            <LoadingText text="Searching..." />
+          </div>
+
+          <div v-else-if="manualSearchPerformed" class="gate-scanner-search-state" role="status">
+            <Icon icon="lucide-user-x" class="h-5 w-5" />
+            <p>No matching attendees found.</p>
+          </div>
+        </div>
+
+        <div class="gate-scanner-panel gate-scanner-camera">
+          <div class="gate-scanner-panel-heading">
+            <span class="bg-surface-blue-2 text-ink-blue-7">
+              <Icon icon="lucide-qr-code" class="h-5 w-5" />
+            </span>
+            <div>
+              <h2>QR scanner</h2>
+              <p>Use the device camera to scan an attendee ticket.</p>
             </div>
           </div>
-        </section>
-      </div>
-    </div>
-  </main>
+
+          <div class="gate-scanner-controls">
+            <Button
+              label="Start camera"
+              icon-left="lucide-camera"
+              variant="solid"
+              theme="blue"
+              :disabled="cameraStarted || loading"
+              :loading="loading"
+              @click="startCamera"
+            />
+            <Button
+              label="Stop camera"
+              icon-left="lucide-camera-off"
+              variant="outline"
+              theme="gray"
+              :disabled="!cameraStarted"
+              @click="stopCamera"
+            />
+          </div>
+
+          <div class="gate-scanner-preview">
+            <div id="qr-reader"></div>
+            <div v-if="!cameraStarted" class="gate-scanner-placeholder">
+              <Icon icon="lucide-scan-line" class="h-8 w-8" />
+              <p>Camera preview appears here</p>
+            </div>
+          </div>
+        </div>
+
+        <Alert
+          class="gate-scanner-message"
+          :title="message"
+          :theme="messageTheme"
+        />
+      </section>
+
+      <section v-if="attendee" class="gate-scanner-panel gate-scanner-attendee">
+        <div class="gate-scanner-attendee-header">
+          <span class="bg-surface-blue-2 text-ink-blue-7">
+            <Icon icon="lucide-check" />
+          </span>
+          <div>
+            <h2>Check-in successful</h2>
+          </div>
+        </div>
+
+        <div class="gate-scanner-attendee-details">
+          <div>
+            <Avatar :label="attendee.attendee_name" size="xl" theme="blue" />
+            <div>
+              <p>Attendee details</p>
+              <p>{{ attendee.attendee_name }}</p>
+            </div>
+          </div>
+
+          <dl class="gate-scanner-details-grid">
+            <div>
+              <dt>Email address</dt>
+              <dd>{{ attendee.attendee_email }}</dd>
+            </div>
+            <div>
+              <dt>Registration ID</dt>
+              <dd>{{ attendee.registration_id }}</dd>
+            </div>
+            <div>
+              <dt>Event</dt>
+              <dd>{{ attendee.event }}</dd>
+            </div>
+            <div>
+              <dt>Ticket type</dt>
+              <dd>{{ attendee.ticket_type }}</dd>
+            </div>
+            <div>
+              <dt>Payment status</dt>
+              <dd>
+                <Badge
+                  :label="attendee.payment_status"
+                  :theme="attendee.payment_status === 'Paid' ? 'blue' : 'gray'"
+                  variant="subtle"
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Registration status</dt>
+              <dd>
+                <Badge
+                  :label="attendee.registration_status"
+                  :theme="statusTheme(attendee.registration_status)"
+                  variant="subtle"
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Check-in time</dt>
+              <dd>
+                {{ attendee.checkin_time
+                  ? new Date(attendee.checkin_time).toLocaleString()
+                  : 'Not available' }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+    </main>
+  </div>
 </template>
