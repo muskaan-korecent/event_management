@@ -7,6 +7,7 @@ import {
   PageHeader,
   PageHeaderTitle,
   Spinner,
+  call,
   createResource,
 } from 'frappe-ui'
 import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
@@ -76,7 +77,6 @@ interface ResourceError {
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckout
-    csrf_token?: string
   }
 }
 
@@ -84,57 +84,14 @@ declare global {
 
 const API_BASE = 'event_management.event_management.doctype.event_registration.api'
 
-async function callApi<T>(method: string, values: Record<string, string>): Promise<T> {
-  const csrfToken = window.csrf_token
-  if (!csrfToken) {
-    throw new Error('Your session token is missing. Refresh the page and try again.')
-  }
-
-  const response = await fetch(`/api/method/${API_BASE}.${method}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'X-Frappe-CSRF-Token': csrfToken,
-    },
-    body: new URLSearchParams(values),
-  })
-
-  const data = (await response.json()) as {
-    message?: T | string
-    exception?: string
-    _server_messages?: string
-  }
-
-  if (!response.ok || data.exception) {
-    throw new Error(extractErrorMessage(data))
-  }
-  return data.message as T
-}
-
-function extractErrorMessage(data: {
-  message?: unknown
-  _server_messages?: string
-}): string {
-  if (data._server_messages) {
-    try {
-      const messages = JSON.parse(data._server_messages) as string[]
-      return messages
-        .map((item) => {
-          try {
-            return (JSON.parse(item) as { message?: string }).message || item
-          } catch {
-            return item
-          }
-        })
-        .join('\n')
-    } catch {
-      /* fall through */
+function getApiErrorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === 'object' && 'messages' in error) {
+    const messages = error.messages
+    if (Array.isArray(messages) && messages.length) {
+      return messages.join('\n')
     }
   }
-  return typeof data.message === 'string'
-    ? data.message
-    : 'The payment request could not be completed.'
+  return error instanceof Error ? error.message : fallback
 }
 
 // ─── Razorpay loader ─────────────────────────────────────────────────────────
@@ -207,7 +164,7 @@ function openTicket(ticket: TicketGroupItem) {
 
 async function verifyPayment(response: RazorpayPaymentResponse) {
   try {
-    await callApi('verify_ticket_payment', {
+    await call(`${API_BASE}.verify_ticket_payment`, {
       registration_names: JSON.stringify(registrationNames),
       razorpay_order_id: response.razorpay_order_id,
       razorpay_payment_id: response.razorpay_payment_id,
@@ -217,10 +174,10 @@ async function verifyPayment(response: RazorpayPaymentResponse) {
     paymentError.value = ''
     await group.reload()
   } catch (error) {
-    paymentError.value =
-      error instanceof Error
-        ? error.message
-        : 'Payment verification could not be completed. Refresh the booking status before trying again.'
+    paymentError.value = getApiErrorMessage(
+      error,
+      'Payment verification could not be completed. Refresh the booking status before trying again.'
+    )
   }
 }
 
@@ -233,7 +190,7 @@ async function payForBooking() {
   paymentSuccess.value = false
 
   try {
-    const order = await callApi<RazorpayOrder>('create_ticket_payment_order', {
+    const order = await call<RazorpayOrder>(`${API_BASE}.create_ticket_payment_order`, {
       registration_names: JSON.stringify(registrationNames),
     })
     await loadRazorpayCheckout()
@@ -260,10 +217,10 @@ async function payForBooking() {
     })
     checkout.open()
   } catch (error) {
-    paymentError.value =
-      error instanceof Error
-        ? error.message
-        : 'Could not start Razorpay Checkout. Please try again.'
+    paymentError.value = getApiErrorMessage(
+      error,
+      'Could not start Razorpay Checkout. Please try again.'
+    )
   } finally {
     isPaying.value = false
   }

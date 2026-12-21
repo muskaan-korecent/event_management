@@ -11,10 +11,11 @@ import {
   RadioGroup,
   Spinner,
   TextInput,
+  call,
   createResource,
 } from 'frappe-ui'
 import { List, ListCell, ListRow, ListRows } from 'frappe-ui/list'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SignOutButton from '../components/SignOutButton.vue'
 
@@ -92,7 +93,6 @@ interface RazorpayCheckout {
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayCheckout
-    csrf_token?: string
   }
 }
 
@@ -207,22 +207,6 @@ const sessionUser = createResource({
   }
 })
 
-function refreshSession() {
-  if (document.visibilityState === 'visible') {
-    sessionUser.fetch()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('focus', refreshSession)
-  document.addEventListener('visibilitychange', refreshSession)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('focus', refreshSession)
-  document.removeEventListener('visibilitychange', refreshSession)
-})
-
 const totalAmount = computed(() => {
   const ticketTotal = Number(selectedTicketData.value?.ticket_price || 0)
     * attendees.value.length
@@ -261,47 +245,14 @@ const orderLines = computed(() => [
 const isStartingPayment = ref(false)
 const createdRegistrationNames = ref<string[]>([])
 
-async function callPaymentApi<T>(method: string, values: Record<string, string>) {
-  const csrfToken = window.csrf_token
-  if (!csrfToken) {
-    throw new Error('Your session token is missing. Refresh the page and try again.')
-  }
-
-  const response = await fetch(`/api/method/${method}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'X-Frappe-CSRF-Token': csrfToken
-    },
-    body: new URLSearchParams(values)
-  })
-
-  const data = await response.json() as {
-    message?: T | string
-    exception?: string
-    _server_messages?: string
-  }
-  if (!response.ok || data.exception) {
-    let message = typeof data.message === 'string' ? data.message : ''
-    if (data._server_messages) {
-      try {
-        const messages = JSON.parse(data._server_messages) as string[]
-        message = messages.map((item) => {
-          try {
-            const parsed = JSON.parse(item) as { message?: string }
-            return parsed.message || item
-          } catch {
-            return item
-          }
-        }).join('\n')
-      } catch {
-        message = ''
-      }
+function getApiErrorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === 'object' && 'messages' in error) {
+    const messages = error.messages
+    if (Array.isArray(messages) && messages.length) {
+      return messages.join('\n')
     }
-    throw new Error(message || 'The payment request could not be completed.')
   }
-  return data.message as T
+  return error instanceof Error ? error.message : fallback
 }
 
 function loadRazorpayCheckout() {
@@ -325,7 +276,7 @@ function showBookingConfirmation(registrationNames: string[]) {
 
 async function verifyPayment(registrationNames: string[], response: RazorpayPaymentResponse) {
   try {
-    await callPaymentApi(
+    await call(
       'event_management.event_management.doctype.event_registration.api.verify_ticket_payment',
       {
         registration_names: JSON.stringify(registrationNames),
@@ -337,9 +288,10 @@ async function verifyPayment(registrationNames: string[], response: RazorpayPaym
     isStartingPayment.value = false
     showBookingConfirmation(registrationNames)
   } catch (error) {
-    errorMessage.value = error instanceof Error
-      ? error.message
-      : 'Payment verification could not be completed. Please retry from your booking page.'
+    errorMessage.value = getApiErrorMessage(
+      error,
+      'Payment verification could not be completed. Please retry from your booking page.'
+    )
     isStartingPayment.value = false
   }
 }
@@ -350,7 +302,7 @@ async function startPayment(registrationNames: string[]) {
   let checkoutOpened = false
 
   try {
-    const order = await callPaymentApi<RazorpayOrder>(
+    const order = await call<RazorpayOrder>(
       'event_management.event_management.doctype.event_registration.api.create_ticket_payment_order',
       { registration_names: JSON.stringify(registrationNames) }
     )
@@ -387,9 +339,10 @@ async function startPayment(registrationNames: string[]) {
     checkout.open()
     checkoutOpened = true
   } catch (error) {
-    errorMessage.value = error instanceof Error
-      ? error.message
-      : 'Could not start Razorpay Checkout. Please try again.'
+    errorMessage.value = getApiErrorMessage(
+      error,
+      'Could not start Razorpay Checkout. Please try again.'
+    )
   } finally {
     if (!checkoutOpened) isStartingPayment.value = false
   }

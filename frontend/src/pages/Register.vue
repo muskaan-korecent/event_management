@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { Alert, Button, Divider, Icon, Spinner, TabButtons, TextInput, createResource } from 'frappe-ui'
+import {
+  Alert,
+  Button,
+  Divider,
+  Icon,
+  Spinner,
+  TabButtons,
+  TextInput,
+  call,
+  createResource,
+  frappeRequest,
+} from 'frappe-ui'
 import type { TabButton } from 'frappe-ui'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -25,14 +36,15 @@ const authModeOptions: TabButton[] = [
   { value: 'signup', label: 'Register', iconLeft: 'lucide-user-round-plus' }
 ]
 
-interface FrappeApiResponse {
-  message?: unknown
+interface LoginResponse {
+  message?: string
   verification?: {
     prompt?: string
   }
   tmp_id?: string
-  _server_messages?: string
 }
+
+type SignupResponse = [number, string?]
 
 function hasReturnDestination() {
   const returnTo = route.query.returnTo
@@ -92,58 +104,14 @@ const sessionUser = createResource({
   }
 })
 
-async function callFrappeApi(method: string, values: Record<string, string>) {
-  const csrfToken = window.csrf_token
-  if (!csrfToken) {
-    throw new Error('Frappe session token is missing. Refresh the page and try again.')
-  }
-
-  const response = await fetch(`/api/method/${method}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'X-Frappe-CSRF-Token': csrfToken
-    },
-    body: new URLSearchParams(values)
-  })
-
-  let data: FrappeApiResponse
-  try {
-    data = await response.json() as FrappeApiResponse
-  } catch {
-    throw new Error('Frappe returned an unreadable response. Please try again.')
-  }
-
-  return { response, data }
-}
-
-function getResponseMessage(data: FrappeApiResponse) {
-  if (typeof data.message === 'string') {
-    return data.message
-  }
-  if (Array.isArray(data.message) && typeof data.message[1] === 'string') {
-    return data.message[1]
-  }
-  if (typeof data._server_messages === 'string') {
-    try {
-      const messages = JSON.parse(data._server_messages) as unknown
-      if (Array.isArray(messages)) {
-        return messages.map((message) => {
-          if (typeof message !== 'string') return ''
-          try {
-            const parsed = JSON.parse(message) as { message?: unknown }
-            return typeof parsed.message === 'string' ? parsed.message : message
-          } catch {
-            return message
-          }
-        }).filter(Boolean).join('\n')
-      }
-    } catch {
-      return ''
+function getApiErrorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === 'object' && 'messages' in error) {
+    const messages = error.messages
+    if (Array.isArray(messages) && messages.length) {
+      return messages.join('\n')
     }
   }
-  return ''
+  return error instanceof Error ? error.message : fallback
 }
 
 async function finishSignIn() {
@@ -153,18 +121,11 @@ async function finishSignIn() {
   verificationRequired.value = false
   verificationId.value = ''
 
-  const response = await fetch(
-    '/api/method/event_management.event_management.doctype.event_attendee.api.get_session_context',
-    { headers: { Accept: 'application/json' } }
-  )
-  if (!response.ok) {
-    throw new Error(`Signed in, but Frappe could not prepare the session (${response.status}).`)
-  }
-
-  const result = await response.json() as {
-    message?: { csrf_token?: string }
-  }
-  const csrfToken = result.message?.csrf_token
+  const sessionContext = await frappeRequest<{ csrf_token?: string }>({
+    url: 'event_management.event_management.doctype.event_attendee.api.get_session_context',
+    method: 'GET',
+  })
+  const csrfToken = sessionContext?.csrf_token
   if (!csrfToken) {
     throw new Error('Signed in, but Frappe did not provide a CSRF token.')
   }
@@ -184,7 +145,7 @@ async function submitLogin() {
     } else {
       values = { usr: email.value.trim(), pwd: password.value }
     }
-    const { response, data } = await callFrappeApi('login', values)
+    const data = await call<LoginResponse>('login', values)
 
     if (data.verification && data.tmp_id && !verificationRequired.value) {
       verificationRequired.value = true
@@ -193,19 +154,13 @@ async function submitLogin() {
       return
     }
 
-    const message = getResponseMessage(data)
-    if (!response.ok) {
-      throw new Error(message || 'Frappe could not sign you in. Check your details and try again.')
-    }
     if (data.message !== 'Logged In' && data.message !== 'No App') {
-      throw new Error(message || 'Frappe did not complete sign-in. Please try again.')
+      throw new Error('Frappe did not complete sign-in. Please try again.')
     }
 
     await finishSignIn()
   } catch (error) {
-    errorMessage.value = error instanceof Error
-      ? error.message
-      : 'Could not sign in. Please try again.'
+    errorMessage.value = getApiErrorMessage(error, 'Could not sign in. Please try again.')
   } finally {
     isSubmitting.value = false
   }
@@ -219,7 +174,7 @@ async function submitSignup() {
   try {
     const appReturn = new URL('/event_management/register', window.location.origin)
     appReturn.searchParams.set('returnTo', getReturnDestination())
-    const { response, data } = await callFrappeApi(
+    const data = await call<SignupResponse>(
       'frappe.core.doctype.user.user.sign_up',
       {
         email: email.value.trim(),
@@ -227,24 +182,21 @@ async function submitSignup() {
         redirect_to: `${appReturn.pathname}${appReturn.search}`
       }
     )
-    if (!response.ok) {
-      throw new Error(getResponseMessage(data) || 'Frappe could not create your account.')
-    }
-    if (!Array.isArray(data.message) || typeof data.message[0] !== 'number') {
+    if (!Array.isArray(data) || typeof data[0] !== 'number') {
       throw new Error('Frappe returned an unexpected account-creation response.')
     }
-    const message = getResponseMessage(data)
-    if (data.message[0] === 0) {
-      throw new Error(message || 'Frappe could not create your account.')
+    if (data[0] === 0) {
+      throw new Error(data[1] || 'Frappe could not create your account.')
     }
 
-    successMessage.value = message || 'Please check your email to continue.'
+    successMessage.value = data[1] || 'Please check your email to continue.'
     email.value = ''
     fullName.value = ''
   } catch (error) {
-    errorMessage.value = error instanceof Error
-      ? error.message
-      : 'Could not create your account. Please try again.'
+    errorMessage.value = getApiErrorMessage(
+      error,
+      'Could not create your account. Please try again.'
+    )
   } finally {
     isSubmitting.value = false
   }

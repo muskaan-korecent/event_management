@@ -7,18 +7,11 @@ import './style.css'
 setConfig('resourceFetcher', frappeRequest)
 
 async function initializeApp() {
-  const response = await fetch(
-    '/api/method/event_management.event_management.doctype.event_attendee.api.get_session_context',
-    { headers: { Accept: 'application/json' } }
-  )
-  if (!response.ok) {
-    throw new Error(`Frappe session setup failed (${response.status}).`)
-  }
-
-  const result = await response.json() as {
-    message?: { csrf_token?: string }
-  }
-  const csrfToken = result.message?.csrf_token
+  const sessionContext = await frappeRequest<{ csrf_token?: string }>({
+    url: 'event_management.event_management.doctype.event_attendee.api.get_session_context',
+    method: 'GET',
+  })
+  const csrfToken = sessionContext?.csrf_token
   if (!csrfToken) {
     throw new Error('Frappe did not provide a CSRF token.')
   }
