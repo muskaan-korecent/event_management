@@ -347,6 +347,10 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             "get_value",
             side_effect=get_value,
         ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[],
+        ), patch.object(
             frappe.db,
             "sql",
             return_value=[],
@@ -424,6 +428,10 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             frappe.db,
             "get_value",
             side_effect=get_value,
+        ), patch.object(
+            frappe,
+            "get_all",
+            return_value=[],
         ), patch.object(
             frappe.db,
             "sql",
@@ -1305,7 +1313,13 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_all",
-            return_value=[registration_rows[0]],
+            side_effect=[
+                [frappe._dict(
+                    name="BUYER-ATTENDEE",
+                    attendee_email="buyer@example.com",
+                )],
+                [registration_rows[0]],
+            ],
         ) as get_all, patch(
             "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
             return_value=[registration_rows[0]],
@@ -1352,7 +1366,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_all",
-            side_effect=[[registration], []],
+            side_effect=[
+                [frappe._dict(
+                    name="FRIEND-ATTENDEE",
+                    attendee_email="buyer@example.com",
+                )],
+                [registration],
+                [],
+            ],
         ), patch(
             "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
             return_value=[registration],
@@ -1386,7 +1407,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_all",
-            return_value=[registration],
+            side_effect=[
+                [frappe._dict(
+                    name="BUYER-ATTENDEE",
+                    attendee_email="buyer@example.com",
+                )],
+                [registration],
+                [],
+            ],
         ), patch(
             "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
             return_value=[registration],
@@ -1447,7 +1475,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe,
             "get_all",
-            side_effect=[registrations, events],
+            side_effect=[
+                [frappe._dict(
+                    name="BUYER-ATTENDEE",
+                    attendee_email="buyer@example.com",
+                )],
+                registrations,
+                events,
+            ],
         ), patch(
             "event_management.event_management.doctype.event_registration.event_registration.add_attendee_details",
             side_effect=lambda rows: rows,

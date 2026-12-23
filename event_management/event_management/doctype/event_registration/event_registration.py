@@ -474,14 +474,16 @@ def manual_checkin(registration_name):
 def get_my_registrations():
     current_attendee = _get_or_create_current_user_attendee()
     current_email = (current_attendee.attendee_email or "").strip().casefold()
+    attendees = frappe.get_all(
+        "Event Attendee",
+        filters={"attendee_email": ["like", f"%{current_email}%"]},
+        fields=["name", "attendee_email"],
+        limit_page_length=0,
+    )
     attendee_names = [
-        row.name
-        for row in frappe.get_all(
-            "Event Attendee",
-            fields=["name", "attendee_email"],
-            limit_page_length=0,
-        )
-        if (row.attendee_email or "").strip().casefold() == current_email
+        attendee.name
+        for attendee in attendees
+        if (attendee.attendee_email or "").strip().casefold() == current_email
     ]
 
     or_filters = [["owner", "=", frappe.session.user]]

@@ -181,6 +181,9 @@ def _get_or_create_booking_attendee(details):
 	existing = frappe.get_all(
 		"Event Attendee",
 		fields=["name", "attendee_email"],
+		filters={
+			"attendee_email": ["like", f"%{email}%"],
+		},
 		order_by="creation asc",
 		limit_page_length=0,
 	)
