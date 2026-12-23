@@ -319,7 +319,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         registration = Mock(name="REG-SINGLE", total_amount=500)
 
         def get_value(doctype, name, fieldname, **kwargs):
-            if doctype == "Managed event":
+            if doctype == "Managed Event":
                 return frappe._dict(
                     event_status="Published",
                     registration_deadline=None,
@@ -401,7 +401,7 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ]
 
         def get_value(doctype, name, fieldname, **kwargs):
-            if doctype == "Managed event":
+            if doctype == "Managed Event":
                 return frappe._dict(
                     event_status="Published",
                     registration_deadline=None,
@@ -597,7 +597,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe.db,
             "get_value",
-            return_value=5,
+            side_effect=[
+                "TEST-TICKET",
+                frappe._dict(
+                    ticket_capacity=5,
+                    event="TEST-EVENT",
+                ),
+                0,
+            ],
         ), patch.object(
             frappe.db,
             "count",
@@ -699,7 +706,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             with patch.object(frappe.db, "sql"), patch.object(
                 frappe.db,
                 "get_value",
-                return_value=5,
+                side_effect=[
+                    "TEST-TICKET",
+                    frappe._dict(
+                        ticket_capacity=5,
+                        event="TEST-EVENT",
+                    ),
+                    0,
+                ],
             ), patch.object(
                 frappe.db,
                 "count",
@@ -1134,7 +1148,13 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         with patch.object(
             frappe.db,
             "get_value",
-            return_value=1
+            side_effect=[
+                frappe._dict(
+                    ticket_capacity=1,
+                    event="TEST-EVENT",
+                ),
+                0,
+            ],
         ), patch.object(
             frappe.db,
             "count",
@@ -1153,7 +1173,14 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         with patch.object(frappe.db, "sql"), patch.object(
             frappe.db,
             "get_value",
-            return_value=1,
+            side_effect=[
+                "TEST-TICKET",
+                frappe._dict(
+                    ticket_capacity=1,
+                    event="TEST-EVENT",
+                ),
+                0,
+            ],
         ), patch.object(
             frappe.db,
             "count",
@@ -1161,6 +1188,45 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ):
             with self.assertRaises(frappe.ValidationError):
                 registration_api._lock_and_check_ticket_capacity([registration])
+
+    def test_unlimited_event_capacity_is_not_enforced(self):
+        registration = frappe.get_doc({
+            "doctype": "Event Registration",
+            "name": "TEST-UNLIMITED-REGISTRATION",
+            "ticket_type": "TEST-TICKET",
+            "registration_status": "Pending"
+        })
+
+        with patch.object(
+            frappe.db,
+            "get_value",
+            side_effect=[
+                frappe._dict(ticket_capacity=0, event="TEST-EVENT"),
+                1,
+            ],
+        ), patch.object(frappe.db, "count") as count:
+            registration.check_ticket_capacity()
+
+        count.assert_not_called()
+
+    def test_payment_is_allowed_for_unlimited_event_capacity(self):
+        registration = frappe._dict(
+            ticket_type="TEST-TICKET",
+            payment_status="Pending",
+        )
+
+        with patch.object(frappe.db, "sql"), patch.object(
+            frappe.db,
+            "get_value",
+            side_effect=[
+                "TEST-TICKET",
+                frappe._dict(ticket_capacity=0, event="TEST-EVENT"),
+                1,
+            ],
+        ), patch.object(frappe.db, "count") as count:
+            registration_api._lock_and_check_ticket_capacity([registration])
+
+        count.assert_not_called()
 
     def test_free_ticket_is_rejected(self):
         registration = frappe.get_doc({

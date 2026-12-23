@@ -46,7 +46,8 @@ interface Ticket {
   name: string
   ticket_name: string
   ticket_price: number
-  available_tickets: number
+  unlimited_capacity: boolean
+  available_tickets: number | null
 }
 
 interface Addon {
@@ -127,7 +128,9 @@ const eventData = computed(() => event.data as Event | null)
 const ticketList = computed(() => (bookingOptions.data?.tickets || []) as Ticket[])
 const addonList = computed(() => (bookingOptions.data?.addons || []) as Addon[])
 const hasAvailableTicket = computed(() =>
-  ticketList.value.some(ticket => ticket.available_tickets > 0)
+  ticketList.value.some(ticket =>
+    ticket.unlimited_capacity || (ticket.available_tickets ?? 0) > 0
+  )
 )
 const selectedTicketData = computed(() =>
   ticketList.value.find(item => item.name === selectedTicket.value) || null
@@ -368,7 +371,10 @@ const registration = createResource({
 
 function setTicketQuantity(value: string | number) {
   const requested = Number(value)
-  const available = Math.min(20, Number(selectedTicketData.value?.available_tickets || 0))
+  const ticket = selectedTicketData.value
+  const available = ticket?.unlimited_capacity
+    ? 20
+    : Math.min(20, ticket?.available_tickets ?? 0)
   ticketQuantity.value = Math.max(1, Math.min(Math.floor(requested) || 1, available || 1))
   resizeAttendees()
 }
@@ -543,7 +549,7 @@ function formatPrice(price: number) {
                 v-for="ticket in ticketList"
                 :key="ticket.name"
                 :value="ticket.name"
-                :disabled="ticket.available_tickets < 1"
+                :disabled="!ticket.unlimited_capacity && (ticket.available_tickets ?? 0) < 1"
               >
                 <template #label>
                   <span class="flex w-full flex-wrap items-center justify-between gap-2">
@@ -555,14 +561,16 @@ function formatPrice(price: number) {
                 </template>
                 <template #description>
                   <Badge
-                    :label="ticket.available_tickets < 1
-                      ? 'Sold out'
-                      : ticket.available_tickets <= 10
-                        ? `Only ${ticket.available_tickets} left`
-                        : `${ticket.available_tickets} available`"
-                    :theme="ticket.available_tickets < 1
+                    :label="ticket.unlimited_capacity
+                      ? 'Unlimited availability'
+                      : (ticket.available_tickets ?? 0) < 1
+                        ? 'Sold out'
+                        : (ticket.available_tickets ?? 0) <= 10
+                          ? `Only ${ticket.available_tickets} left`
+                          : `${ticket.available_tickets} available`"
+                    :theme="!ticket.unlimited_capacity && (ticket.available_tickets ?? 0) < 1
                       ? 'red'
-                      : ticket.available_tickets <= 10 ? 'amber' : 'gray'"
+                      : !ticket.unlimited_capacity && (ticket.available_tickets ?? 0) <= 10 ? 'amber' : 'gray'"
                     variant="subtle"
                     size="sm"
                   />
@@ -582,7 +590,9 @@ function formatPrice(price: number) {
                 label="Tickets"
                 type="number"
                 min="1"
-                :max="Math.min(20, selectedTicketData?.available_tickets || 1)"
+                :max="selectedTicketData?.unlimited_capacity
+                  ? 20
+                  : Math.min(20, selectedTicketData?.available_tickets || 1)"
                 :disabled="!selectedTicket"
                 class="w-28"
                 @update:model-value="setTicketQuantity"

@@ -58,9 +58,20 @@ def _lock_and_check_ticket_capacity(registrations):
 			"name",
 			for_update=True,
 		)
-		capacity = frappe.db.get_value(
-			"Event Ticket Type", ticket_type, "ticket_capacity"
+		ticket = frappe.db.get_value(
+			"Event Ticket Type",
+			ticket_type,
+			["ticket_capacity", "event"],
+			as_dict=True,
 		)
+		if not ticket:
+			frappe.throw("Selected ticket type does not exist.")
+		if frappe.db.get_value(
+			"Managed Event", ticket.event, "unlimited_attendees"
+		):
+			continue
+
+		capacity = ticket.ticket_capacity
 		paid_count = frappe.db.count(
 			"Event Registration",
 			filters={
@@ -261,9 +272,9 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 		frappe.throw("Invalid add-on selection.")
 
 	event_doc = frappe.db.get_value(
-		"Managed event",
+		"Managed Event",
 		event,
-		["event_status", "registration_deadline"],
+		["event_status", "registration_deadline", "unlimited_attendees"],
 		as_dict=True,
 	)
 	if not event_doc or event_doc.event_status != "Published":
@@ -293,7 +304,10 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 			"registration_status": ["!=", "Cancelled"],
 		},
 	)
-	if registered_count + len(attendees) > (ticket.ticket_capacity or 0):
+	if (
+		not event_doc.unlimited_attendees
+		and registered_count + len(attendees) > (ticket.ticket_capacity or 0)
+	):
 		frappe.throw("Sorry, not enough tickets are available for this booking.")
 
 	addon_names = set()
@@ -417,7 +431,7 @@ def create_ticket_payment_order(registration_names):
 		"amount": amount,
 		"currency": "INR",
 		"event": frappe.db.get_value(
-			"Managed event", registrations[0].event, "event_title"
+			"Managed Event", registrations[0].event, "event_title"
 		)
 		if registrations[0].get("event")
 		else "",
@@ -587,7 +601,7 @@ def get_ticket_group_details(registration_names):
 
 	return {
 		"event": frappe.db.get_value(
-			"Managed event", registrations[0].event, "event_title"
+			"Managed Event", registrations[0].event, "event_title"
 		),
 		"ticket_type": frappe.db.get_value(
 			"Event Ticket Type", registrations[0].ticket_type, "ticket_name"
@@ -622,7 +636,7 @@ def mark_ticket_group_paid(registration_names):
 	if "System Manager" not in roles:
 		for row in registrations:
 			organizer = frappe.db.get_value(
-				"Managed event", row.event, "organizer"
+				"Managed Event", row.event, "organizer"
 			)
 			if organizer != frappe.session.user:
 				frappe.throw("You are not authorized to update this booking.")
@@ -672,7 +686,7 @@ def get_ticket_details(registration_name):
 	if registration.payment_status != "Paid":
 		frappe.throw("Complete payment before viewing this ticket.")
 	event_title = frappe.db.get_value(
-		"Managed event",
+		"Managed Event",
 		registration.event,
 		"event_title",
 	)

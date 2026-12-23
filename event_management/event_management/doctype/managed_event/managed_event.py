@@ -11,7 +11,7 @@ from event_management.event_management.doctype.event_attendee.event_attendee imp
 )
 
 
-class Managedevent(Document):
+class ManagedEvent(Document):
     pass
 
 
@@ -28,7 +28,7 @@ def _get_organizer_event_filters():
 @frappe.whitelist(allow_guest=True)
 def get_published_events():
     events = frappe.get_all(
-        "Managed event",
+        "Managed Event",
         filters={"event_status": "Published"},
         fields=[
             "name",
@@ -51,7 +51,7 @@ def get_published_event(name):
         frappe.throw("Event name is required.")
 
     events = frappe.get_all(
-        "Managed event",
+        "Managed Event",
         filters={"name": name, "event_status": "Published"},
         fields=[
             "name",
@@ -68,6 +68,7 @@ def get_published_event(name):
             "organizer",
             "registration_deadline",
             "maximum_attendees",
+            "unlimited_attendees",
         ],
         limit=1,
     )
@@ -80,11 +81,14 @@ def get_public_event_booking_options(name):
         frappe.throw("Event name is required.")
 
     if not frappe.db.exists(
-        "Managed event",
+        "Managed Event",
         {"name": name, "event_status": "Published"},
     ):
         frappe.throw("This event is not available for public registration.")
 
+    unlimited_attendees = frappe.db.get_value(
+        "Managed Event", name, "unlimited_attendees"
+    )
     tickets = frappe.get_all(
         "Event Ticket Type",
         filters={"event": name},
@@ -101,6 +105,11 @@ def get_public_event_booking_options(name):
 
     tickets = [ticket for ticket in tickets if ticket.ticket_price and ticket.ticket_price > 0]
     for ticket in tickets:
+        ticket.unlimited_capacity = bool(unlimited_attendees)
+        if unlimited_attendees:
+            ticket.available_tickets = None
+            continue
+
         registered_count = frappe.db.count(
             "Event Registration",
             filters={
@@ -182,7 +191,7 @@ def get_organizer_dashboard():
         frappe.throw("Please log in to view the organizer dashboard.")
 
     events = frappe.get_all(
-        "Managed event",
+        "Managed Event",
         filters=_get_organizer_event_filters(),
         fields=["name", "event_title", "event_status"],
     )
@@ -270,7 +279,7 @@ def get_organizer_checkin_report(event=None):
 
     # Get events visible to the logged-in user.
     events = frappe.get_all(
-        "Managed event",
+        "Managed Event",
         filters=_get_organizer_event_filters(),
         fields=["name", "event_title"],
         order_by="creation desc",

@@ -95,7 +95,7 @@ class EventRegistration(Document):
 
     def check_event_status(self):
         status = frappe.db.get_value(
-            "Managed event", self.event, "event_status"
+            "Managed Event", self.event, "event_status"
         )
 
         if status != "Published":
@@ -103,7 +103,7 @@ class EventRegistration(Document):
 
     def check_registration_deadline(self):
         deadline = frappe.db.get_value(
-            "Managed event", self.event, "registration_deadline"
+            "Managed Event", self.event, "registration_deadline"
         )
 
         current_time = frappe.utils.now_datetime()
@@ -139,12 +139,22 @@ class EventRegistration(Document):
         if self.registration_status == "Cancelled":
             return
 
-        capacity = frappe.db.get_value(
+        ticket = frappe.db.get_value(
             "Event Ticket Type",
             self.ticket_type,
-            "ticket_capacity"
+            ["ticket_capacity", "event"],
+            as_dict=True,
         )
 
+        if not ticket:
+            frappe.throw("Selected ticket type does not exist.")
+
+        if frappe.db.get_value(
+            "Managed Event", ticket.event, "unlimited_attendees"
+        ):
+            return
+
+        capacity = ticket.ticket_capacity
         if capacity is None:
             frappe.throw("Selected ticket type does not exist.")
 
@@ -515,7 +525,7 @@ def get_my_registrations():
     events_by_name = {}
     if event_names:
         events = frappe.get_all(
-            "Managed event",
+            "Managed Event",
             filters={"name": ["in", event_names]},
             fields=["name", "start_date", "start_time"],
         )
@@ -574,7 +584,7 @@ def cancel_my_registration(registration_name):
 
     # Get event schedule
     event = frappe.db.get_value(
-        "Managed event",
+        "Managed Event",
         registration.event,
         ["start_date", "start_time"],
         as_dict=True

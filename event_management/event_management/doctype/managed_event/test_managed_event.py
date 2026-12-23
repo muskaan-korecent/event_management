@@ -63,6 +63,10 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 			"exists",
 			return_value=True,
 		), patch.object(
+			frappe.db,
+			"get_value",
+			return_value=0,
+		), patch.object(
 			frappe,
 			"get_all",
 			side_effect=[[ticket], []],
@@ -91,6 +95,10 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 			"exists",
 			return_value=True,
 		), patch.object(
+			frappe.db,
+			"get_value",
+			return_value=0,
+		), patch.object(
 			frappe,
 			"get_all",
 			side_effect=[[ticket], []],
@@ -101,4 +109,32 @@ class IntegrationTestManagedevent(IntegrationTestCase):
 			options = get_public_event_booking_options("TEST-EVENT")
 
 		self.assertEqual(options["tickets"], [])
+		count.assert_not_called()
+
+	def test_public_booking_options_show_unlimited_ticket_availability(self):
+		ticket = frappe._dict(
+			name="TEST-UNLIMITED-TICKET",
+			ticket_capacity=5,
+			ticket_price=500,
+		)
+
+		with patch.object(
+			frappe.db,
+			"exists",
+			return_value=True,
+		), patch.object(
+			frappe.db,
+			"get_value",
+			return_value=1,
+		), patch.object(
+			frappe,
+			"get_all",
+			side_effect=[[ticket], []],
+		), patch.object(
+			frappe.db,
+			"count",
+		) as count:
+			options = get_public_event_booking_options("TEST-EVENT")
+
+		self.assertIsNone(options["tickets"][0].available_tickets)
 		count.assert_not_called()

@@ -43,7 +43,7 @@
    "fieldname": "event",
    "fieldtype": "Link",
    "label": "Event",
-   "options": "Managed event",
+   "options": "Managed Event",
    "reqd": 1
   }
  ],

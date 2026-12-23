@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Muskaan and contributors
 // For license information, please see license.txt
 
-// frappe.ui.form.on("Managed event", {
+// frappe.ui.form.on("Managed Event", {
 // 	refresh(frm) {
 
 // 	},

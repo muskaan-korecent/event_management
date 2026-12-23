@@ -26,6 +26,7 @@
   "registartion_section",
   "registration_opens_on",
   "maximum_attendees",
+  "unlimited_attendees",
   "column_break_fahv",
   "registration_deadline",
   "organizer_and_publishing_section",
@@ -93,7 +94,15 @@
    "fieldname": "maximum_attendees",
    "fieldtype": "Int",
    "label": "Maximum Attendees",
+   "depends_on": "eval:!doc.unlimited_attendees",
+   "mandatory_depends_on": "eval:!doc.unlimited_attendees",
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "unlimited_attendees",
+   "fieldtype": "Check",
+   "label": "Unlimited Attendees"
   },
   {
    "fieldname": "organizer",
@@ -175,7 +184,7 @@
  "modified": "2026-11-26 10:18:25.247187",
  "modified_by": "Administrator",
  "module": "Event Management",
- "name": "Managed event",
+ "name": "Managed Event",
  "naming_rule": "By fieldname",
  "owner": "Administrator",
  "permissions": [

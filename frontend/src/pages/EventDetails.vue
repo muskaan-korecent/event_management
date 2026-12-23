@@ -33,6 +33,7 @@ interface Event {
   organizer?: string
   registration_deadline?: string
   maximum_attendees?: number
+  unlimited_attendees?: boolean
 }
 
 interface Ticket {
@@ -40,7 +41,8 @@ interface Ticket {
   ticket_name: string
   ticket_price: number
   ticket_capacity: number
-  available_tickets: number
+  unlimited_capacity: boolean
+  available_tickets: number | null
   ticket_description?: string
 }
 
@@ -73,7 +75,9 @@ const isSoldOut = computed(
     !bookingOptions.loading &&
     !bookingOptions.error &&
     ticketList.value.length > 0 &&
-    ticketList.value.every((ticket) => ticket.available_tickets <= 0),
+    ticketList.value.every(
+      (ticket) => !ticket.unlimited_capacity && (ticket.available_tickets ?? 0) <= 0,
+    ),
 )
 
 const detailItems = computed(() => {
@@ -97,7 +101,9 @@ const detailItems = computed(() => {
     {
       icon: 'lucide-users-round',
       label: 'Attendee limit',
-      value: String(data.maximum_attendees ?? 'Not specified'),
+      value: data.unlimited_attendees
+        ? 'Unlimited'
+        : String(data.maximum_attendees ?? 'Not specified'),
     },
   ]
 
@@ -431,10 +437,18 @@ function formatPrice(price?: number) {
                         </p>
                       </div>
                       <div class="flex flex-wrap gap-2">
-                        <Badge :label="`Capacity ${ticket.ticket_capacity}`" theme="gray" variant="subtle" />
                         <Badge
-                          :label="ticket.available_tickets > 0 ? `${ticket.available_tickets} available` : 'Sold out'"
-                          :theme="ticket.available_tickets > 0 ? 'green' : 'red'"
+                          :label="ticket.unlimited_capacity ? 'Unlimited capacity' : `Capacity ${ticket.ticket_capacity}`"
+                          theme="gray"
+                          variant="subtle"
+                        />
+                        <Badge
+                          :label="ticket.unlimited_capacity
+                            ? 'Unlimited availability'
+                            : (ticket.available_tickets ?? 0) > 0
+                              ? `${ticket.available_tickets} available`
+                              : 'Sold out'"
+                          :theme="ticket.unlimited_capacity || (ticket.available_tickets ?? 0) > 0 ? 'green' : 'red'"
                           variant="subtle"
                         />
                       </div>

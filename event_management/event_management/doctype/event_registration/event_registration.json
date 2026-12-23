@@ -33,7 +33,7 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Event",
-   "options": "Managed event",
+   "options": "Managed Event",
    "reqd": 1
   },
   {
