@@ -473,16 +473,15 @@ def manual_checkin(registration_name):
 @frappe.whitelist()
 def get_my_registrations():
     current_attendee = _get_or_create_current_user_attendee()
+    current_email = (current_attendee.attendee_email or "").strip().casefold()
     attendee_names = [
         row.name
-        for row in frappe.db.sql(
-            """
-            SELECT name FROM `tabEvent Attendee`
-            WHERE LOWER(TRIM(attendee_email)) = LOWER(TRIM(%s))
-            """,
-            current_attendee.attendee_email,
-            as_dict=True,
+        for row in frappe.get_all(
+            "Event Attendee",
+            fields=["name", "attendee_email"],
+            limit_page_length=0,
         )
+        if (row.attendee_email or "").strip().casefold() == current_email
     ]
 
     or_filters = [["owner", "=", frappe.session.user]]

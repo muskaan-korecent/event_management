@@ -52,9 +52,11 @@ def _queue_paid_registration_emails(registration):
 def _lock_and_check_ticket_capacity(registrations):
 	ticket_types = sorted({row.ticket_type for row in registrations})
 	for ticket_type in ticket_types:
-		frappe.db.sql(
-			"SELECT name FROM `tabEvent Ticket Type` WHERE name = %s FOR UPDATE",
+		frappe.db.get_value(
+			"Event Ticket Type",
 			ticket_type,
+			"name",
+			for_update=True,
 		)
 		capacity = frappe.db.get_value(
 			"Event Ticket Type", ticket_type, "ticket_capacity"
@@ -98,7 +100,7 @@ def register_for_event(attendee=None, event=None, ticket_type=None, addons=None,
 		existing = frappe.get_all(
 			"Event Attendee",
 			fields=["name", "attendee_email"],
-			limit_page_length=100,
+			limit_page_length=0,
 		)
 		for record in existing:
 			if (record.attendee_email or "").strip().casefold() == attendee_email.casefold():
@@ -176,18 +178,17 @@ def _get_or_create_booking_attendee(details):
 	if not email:
 		frappe.throw("Please enter an email address for every attendee.")
 
-	existing = frappe.db.sql(
-		"""
-		SELECT name FROM `tabEvent Attendee`
-		WHERE LOWER(TRIM(attendee_email)) = LOWER(TRIM(%s))
-		ORDER BY creation ASC
-		LIMIT 1
-		""",
-		email,
-		as_dict=True,
+	existing = frappe.get_all(
+		"Event Attendee",
+		fields=["name", "attendee_email"],
+		order_by="creation asc",
+		limit_page_length=0,
 	)
-	if existing:
-		return existing[0].name
+	normalized_email = email.strip().casefold()
+	for attendee in existing:
+		attendee_email = (attendee.attendee_email or "").strip().casefold()
+		if attendee_email == normalized_email:
+			return attendee.name
 
 	attendee = frappe.get_doc(
 		{
@@ -301,9 +302,11 @@ def create_ticket_group(event=None, ticket_type=None, attendees=None):
 
 	addon_details = {}
 	for addon_name in sorted(addon_names):
-		frappe.db.sql(
-			"SELECT name FROM `tabEvent Add-on` WHERE name = %s FOR UPDATE",
+		frappe.db.get_value(
+			"Event Add-on",
 			addon_name,
+			"name",
+			for_update=True,
 		)
 		addon = frappe.db.get_value(
 			"Event Add-on",
