@@ -1,12 +1,15 @@
 import frappe
+from frappe.rate_limiter import rate_limit
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=60, seconds=60)
 def get_session_user():
 	return frappe.session.user
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=60, seconds=60)
 def get_session_context():
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()

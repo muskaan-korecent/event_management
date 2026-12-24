@@ -4,6 +4,7 @@
 
 import frappe
 from frappe.model.document import Document
+from frappe.rate_limiter import rate_limit
 from frappe.utils import flt, get_datetime
 
 from event_management.event_management.doctype.event_attendee.event_attendee import (
@@ -25,7 +26,8 @@ def _get_organizer_event_filters():
     return {"organizer": frappe.session.user}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=60, seconds=60)
 def get_published_events():
     events = frappe.get_all(
         "Managed Event",
@@ -45,7 +47,8 @@ def get_published_events():
     return events
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=60, seconds=60)
 def get_published_event(name):
     if not name:
         frappe.throw("Event name is required.")
@@ -75,7 +78,8 @@ def get_published_event(name):
     return events[0] if events else None
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+@rate_limit(limit=60, seconds=60)
 def get_public_event_booking_options(name):
     if not name:
         frappe.throw("Event name is required.")
