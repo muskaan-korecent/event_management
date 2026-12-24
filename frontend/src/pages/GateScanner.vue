@@ -26,7 +26,9 @@ interface AttendeeDetails {
   ticket_type: string
   payment_status: string
   registration_status: string
+  checkin_date: string
   checkin_time: string | null
+  gate: string
 }
 
 interface ManualAttendee {
@@ -35,8 +37,11 @@ interface ManualAttendee {
   attendee_email?: string
   registration_status: string
   payment_status: string
+  checked_in_today: boolean
+  checkin_gate_today?: string | null
 }
 
+const gateName = ref('')
 const cameraStarted = ref(false)
 const loading = ref(false)
 const message = ref('Click Start Camera to scan tickets.')
@@ -58,13 +63,13 @@ let scanner: Html5Qrcode | null = null
 const checkIn = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.check_in_with_qr',
 
-  makeParams(params: { token: string }) {
+  makeParams(params: { token: string; gate_name: string }) {
     return params
   },
 
   onSuccess(result: AttendeeDetails) {
     loading.value = false
-    message.value = 'Check-in successful!'
+    message.value = `Checked in at ${result.gate} for ${result.checkin_date}.`
     messageType.value = 'success'
     attendee.value = result
     stopCamera()
@@ -105,7 +110,7 @@ const searchAttendees = createResource({
 const manualCheckIn = createResource({
   url: 'event_management.event_management.doctype.event_registration.event_registration.manual_checkin',
 
-  makeParams(params: { registration_name: string }) { 
+  makeParams(params: { registration_name: string; gate_name: string }) {
     return params
   },
 
@@ -128,13 +133,22 @@ const manualCheckIn = createResource({
 
 async function handleScan(decodedText: string) {
   if (loading.value) return
+  if (!requireGateName()) return
 
   loading.value = true
   attendee.value = null
   message.value = 'Verifying ticket...'
   messageType.value = 'info'
 
-  await checkIn.submit({ token: decodedText })
+  await checkIn.submit({ token: decodedText, gate_name: gateName.value.trim() })
+}
+
+function requireGateName() {
+  if (gateName.value.trim()) return true
+
+  message.value = 'Enter the gate name before checking in.'
+  messageType.value = 'error'
+  return false
 }
 
 async function handleManualSearch() {
@@ -153,16 +167,22 @@ async function handleManualSearch() {
 
 async function handleManualCheckIn(registrationName: string) {
   if (manualCheckLoading.value) return
+  if (!requireGateName()) return
 
   manualCheckLoading.value = registrationName
   attendee.value = null
   message.value = 'Checking in attendee...'
   messageType.value = 'info'
 
-  await manualCheckIn.submit({ registration_name: registrationName })
+  await manualCheckIn.submit({
+    registration_name: registrationName,
+    gate_name: gateName.value.trim(),
+  })
 }
 
 async function startCamera() {
+  if (!requireGateName()) return
+
   try {
     attendee.value = null
     message.value = 'Starting camera...'
@@ -248,6 +268,20 @@ onBeforeUnmount(() => {
         </p>
       </section>
 
+      <div class="gate-scanner-panel mb-4 max-w-md">
+          <FormControl
+            v-model="gateName"
+            type="text"
+            label="Gate / entrance"
+            placeholder="For example, Gate A"
+            autocomplete="off"
+            size="sm"
+          />
+          <p class="mt-1 text-xs text-ink-gray-5">
+            Use the same gate name for all scans at this entrance.
+          </p>
+      </div>
+
       <section class="gate-scanner-grid" aria-label="Check-in tools">
         <div class="gate-scanner-panel gate-scanner-manual">
           <div class="gate-scanner-panel-heading">
@@ -300,8 +334,16 @@ onBeforeUnmount(() => {
                       </p>
                       <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <Badge
-                          :label="registration.registration_status"
+                          :label="registration.registration_status === 'Checked In'
+                            ? 'Attended before'
+                            : registration.registration_status"
                           :theme="statusTheme(registration.registration_status)"
+                          variant="subtle"
+                        />
+                        <Badge
+                          v-if="registration.checked_in_today"
+                          :label="`Today · ${registration.checkin_gate_today || 'Gate unknown'}`"
+                          theme="green"
                           variant="subtle"
                         />
                         <Badge
@@ -317,12 +359,16 @@ onBeforeUnmount(() => {
                   </ListCell>
                   <ListCell class="justify-end">
                     <Button
-                      :label="registration.registration_status === 'Checked In' ? 'Checked in' : 'Check in'"
-                      :icon-left="registration.registration_status === 'Checked In' ? 'lucide-check' : 'lucide-log-in'"
+                      :label="registration.checked_in_today ? 'Checked in today' : 'Check in'"
+                      :icon-left="registration.checked_in_today ? 'lucide-check' : 'lucide-log-in'"
                       variant="solid"
                       theme="blue"
                       :loading="manualCheckLoading === registration.name"
-                      :disabled="registration.registration_status !== 'Confirmed' || !!manualCheckLoading"
+                      :disabled="registration.checked_in_today
+                        || !['Confirmed', 'Checked In'].includes(registration.registration_status)
+                        || registration.payment_status !== 'Paid'
+                        || !gateName.trim()
+                        || !!manualCheckLoading"
                       @click="handleManualCheckIn(registration.name)"
                     />
                   </ListCell>
@@ -359,7 +405,7 @@ onBeforeUnmount(() => {
               icon-left="lucide-camera"
               variant="solid"
               theme="blue"
-              :disabled="cameraStarted || loading"
+              :disabled="cameraStarted || loading || !gateName.trim()"
               :loading="loading"
               @click="startCamera"
             />
@@ -434,6 +480,14 @@ onBeforeUnmount(() => {
                   variant="subtle"
                 />
               </dd>
+            </div>
+            <div>
+              <dt>Gate</dt>
+              <dd>{{ attendee.gate }}</dd>
+            </div>
+            <div>
+              <dt>Event day</dt>
+              <dd>{{ attendee.checkin_date }}</dd>
             </div>
             <div>
               <dt>Registration status</dt>

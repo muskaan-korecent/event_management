@@ -281,5 +281,6 @@ app_license = "mit"
 
 
 website_route_rules = [
+    {"from_route": "/event_management/event/<event_name>", "to_route": "event_detail"},
     {"from_route": "/event_management/<path:app_path>", "to_route": "event_management"},
 ]

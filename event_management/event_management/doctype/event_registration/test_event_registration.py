@@ -4,6 +4,7 @@
 
 import hashlib
 import hmac
+from datetime import datetime
 from unittest.mock import Mock, patch
 
 import frappe
@@ -1304,7 +1305,15 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ), patch.object(
             frappe.db,
             "get_value",
-            return_value="TEST-REG-001",
+            side_effect=[
+                "TEST-REG-001",
+                frappe._dict(
+                    start_date="2026-12-01",
+                    end_date="2026-12-31",
+                ),
+                "TEST-REG-001",
+                frappe._dict(name="CHECKIN-1", gate="Gate A"),
+            ],
         ), patch.object(
             frappe,
             "get_doc",
@@ -1312,9 +1321,9 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
         ):
             with self.assertRaisesRegex(
                 frappe.ValidationError,
-                "This attendee has already been checked in.",
+                "This attendee has already checked in today at Gate A.",
             ):
-                check_in_with_qr(valid_token)
+                check_in_with_qr(valid_token, "Gate A")
 
     def test_unpaid_registration_cannot_check_in(self):
         valid_token = create_signed_qr_token()
@@ -1346,7 +1355,61 @@ class IntegrationTestEventRegistration(IntegrationTestCase):
             "set_value"
         ):
             with self.assertRaises(frappe.ValidationError):
-                check_in_with_qr(valid_token)
+                check_in_with_qr(valid_token, "Gate A")
+
+    def test_daily_checkin_allows_a_new_checkin_on_each_event_day(self):
+        registration = frappe._dict(
+            name="TEST-REG-DAILY",
+            attendee="TEST-ATTENDEE",
+            event="TEST-EVENT",
+            payment_status="Paid",
+            registration_status="Confirmed",
+        )
+        event = frappe._dict(
+            start_date="2026-12-01",
+            end_date="2026-12-31",
+        )
+        checkin_doc = Mock()
+
+        with patch.object(
+            frappe.utils,
+            "now_datetime",
+            side_effect=[
+                datetime(2026, 12, 23, 9, 0),
+                datetime(2026, 12, 24, 9, 0),
+            ],
+        ), patch.object(
+            frappe.db,
+            "get_value",
+            side_effect=[
+                event,
+                registration.name,
+                None,
+                event,
+                registration.name,
+                None,
+            ],
+        ), patch.object(
+            frappe,
+            "get_doc",
+            return_value=checkin_doc,
+        ) as get_doc, patch.object(
+            frappe.db,
+            "set_value",
+        ) as set_value:
+            first = registration_document._record_daily_checkin(
+                registration, "Gate A"
+            )
+            second = registration_document._record_daily_checkin(
+                registration, "Gate B"
+            )
+
+        self.assertEqual(str(first.checkin_date), "2026-12-23")
+        self.assertEqual(first.gate, "Gate A")
+        self.assertEqual(str(second.checkin_date), "2026-12-24")
+        self.assertEqual(second.gate, "Gate B")
+        self.assertEqual(get_doc.call_count, 2)
+        self.assertEqual(set_value.call_count, 2)
 
     def test_my_bookings_only_include_authenticated_attendees(self):
         registration_rows = [

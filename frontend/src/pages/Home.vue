@@ -140,7 +140,7 @@ function statusLabel(event: Event) {
 }
 
 function openEvent(event: Event) {
-  router.push(`/event/${encodeURIComponent(event.name)}`)
+  window.location.assign(`/event_management/event/${encodeURIComponent(event.name)}`)
 }
 
 function resetFilters() {

@@ -335,7 +335,7 @@ def _require_gate_staff():
 
 
 @frappe.whitelist()
-def check_in_with_qr(token):
+def check_in_with_qr(token, gate_name=None):
     _require_gate_staff()
 
     if not token:
@@ -359,26 +359,7 @@ def check_in_with_qr(token):
         registration_name
     )
 
-    if registration.payment_status != "Paid":
-        frappe.throw("Payment must be completed before check-in.")
-
-    if registration.registration_status == "Checked In":
-        frappe.throw("This attendee has already been checked in.")
-
-    if registration.registration_status != "Confirmed":
-        frappe.throw("This attendee is not eligible for check-in.")
-
-    checkin_time = frappe.utils.now_datetime()
-
-    frappe.db.set_value(
-        "Event Registration",
-        registration_name,
-        {
-            "registration_status": "Checked In",
-            "checkin_time": checkin_time
-        },
-        update_modified=True
-    )
+    checkin = _record_daily_checkin(registration, gate_name)
 
     attendee = frappe.db.get_value(
         "Event Attendee",
@@ -394,11 +375,103 @@ def check_in_with_qr(token):
         "ticket_type": registration.ticket_type,
         "payment_status": registration.payment_status,
         "registration_status": "Checked In",
-        "checkin_time": checkin_time
+        "checkin_date": checkin.checkin_date,
+        "checkin_time": checkin.checkin_time,
+        "gate": checkin.gate,
     }
 
 
-# MANUAL ATTENDEE SEARCH
+def _record_daily_checkin(registration, gate_name):
+    gate_name = (gate_name or "").strip()
+    if not gate_name:
+        frappe.throw("Enter the gate name before checking in.")
+    if len(gate_name) > 140:
+        frappe.throw("Gate name cannot be longer than 140 characters.")
+
+    if registration.payment_status != "Paid":
+        frappe.throw("Payment must be completed before check-in.")
+
+    if registration.registration_status not in ["Confirmed", "Checked In"]:
+        frappe.throw("This attendee is not eligible for check-in.")
+
+    event = frappe.db.get_value(
+        "Managed Event",
+        registration.event,
+        ["start_date", "end_date"],
+        as_dict=True,
+    )
+    if not event:
+        frappe.throw("The event for this registration could not be found.")
+
+    checkin_time = frappe.utils.now_datetime()
+    checkin_date = frappe.utils.getdate(checkin_time)
+    if (
+        event.start_date
+        and checkin_date < frappe.utils.getdate(event.start_date)
+    ) or (
+        event.end_date
+        and checkin_date > frappe.utils.getdate(event.end_date)
+    ):
+        frappe.throw("Check-in is only available during the event dates.")
+
+    frappe.db.get_value(
+        "Event Registration",
+        registration.name,
+        "name",
+        for_update=True,
+    )
+
+    existing = frappe.db.get_value(
+        "Event Check-in",
+        {
+            "registration": registration.name,
+            "checkin_date": checkin_date,
+        },
+        ["name", "gate"],
+        as_dict=True,
+    )
+    if existing:
+        gate = f" at {existing.gate}" if existing.gate else ""
+        frappe.throw(f"This attendee has already checked in today{gate}.")
+
+    if (
+        registration.registration_status == "Checked In"
+        and registration.checkin_time
+        and frappe.utils.getdate(registration.checkin_time) == checkin_date
+    ):
+        frappe.throw(
+            "This attendee was already checked in today before daily check-in tracking was enabled."
+        )
+
+    frappe.get_doc(
+        {
+            "doctype": "Event Check-in",
+            "registration": registration.name,
+            "event": registration.event,
+            "attendee": registration.attendee,
+            "checkin_date": checkin_date,
+            "checkin_time": checkin_time,
+            "gate": gate_name,
+            "checked_in_by": frappe.session.user,
+        }
+    ).insert(ignore_permissions=True)
+
+    frappe.db.set_value(
+        "Event Registration",
+        registration.name,
+        {
+            "registration_status": "Checked In",
+            "checkin_time": checkin_time,
+        },
+        update_modified=True,
+    )
+    return frappe._dict(
+        checkin_date=checkin_date,
+        checkin_time=checkin_time,
+        gate=gate_name,
+    )
+
+
 
 @frappe.whitelist()
 def search_attendees_for_checkin(search_text):
@@ -438,10 +511,44 @@ def search_attendees_for_checkin(search_text):
             "attendee",
             "registration_status",
             "payment_status",
-            "event"
+            "event",
+            "checkin_time",
         ],
         limit=20
     )
+
+    checkin_date = frappe.utils.getdate()
+    checkins = frappe.get_all(
+        "Event Check-in",
+        filters={
+            "registration": ["in", [row.name for row in registrations]],
+            "checkin_date": checkin_date,
+        },
+        fields=["registration", "gate", "checkin_time"],
+        limit_page_length=0,
+    ) if registrations else []
+    checkins_by_registration = {
+        row.registration: row for row in checkins
+    }
+
+    for row in registrations:
+        checkin = checkins_by_registration.get(row.name)
+        if (
+            not checkin
+            and row.registration_status == "Checked In"
+            and row.checkin_time
+            and frappe.utils.getdate(row.checkin_time) == checkin_date
+        ):
+            row.checked_in_today = True
+            row.checkin_gate_today = "Unknown (legacy check-in)"
+        else:
+            row.checked_in_today = bool(checkin)
+            row.checkin_gate_today = checkin.gate if checkin else None
+        row.checkin_time_today = (
+            checkin.checkin_time
+            if checkin
+            else row.checkin_time if row.checked_in_today else None
+        )
 
     return add_attendee_details(registrations)
 
@@ -449,7 +556,7 @@ def search_attendees_for_checkin(search_text):
 # MANUAL CHECK-IN
 
 @frappe.whitelist()
-def manual_checkin(registration_name):
+def manual_checkin(registration_name, gate_name=None):
     _require_gate_staff()
 
     if not registration_name:
@@ -460,24 +567,7 @@ def manual_checkin(registration_name):
         registration_name
     )
 
-    if registration.payment_status != "Paid":
-        frappe.throw("Payment must be completed before check-in.")
-
-    if registration.registration_status == "Checked In":
-        frappe.throw("This attendee has already been checked in.")
-
-    if registration.registration_status != "Confirmed":
-        frappe.throw("This attendee is not eligible for check-in.")
-
-    frappe.db.set_value(
-        "Event Registration",
-        registration_name,
-        {
-            "registration_status": "Checked In",
-            "checkin_time": frappe.utils.now_datetime()
-        },
-        update_modified=True
-    )
+    return _record_daily_checkin(registration, gate_name)
 
 
 @frappe.whitelist()

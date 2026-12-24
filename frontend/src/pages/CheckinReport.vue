@@ -18,6 +18,7 @@ import { computed, ref, watch } from 'vue'
 import SignOutButton from '../components/SignOutButton.vue'
 
 const selectedEvent = ref('')
+const selectedDate = ref(getLocalDateInputValue())
 
 const report = createResource({
   url: 'event_management.event_management.doctype.managed_event.managed_event.get_organizer_checkin_report',
@@ -54,7 +55,7 @@ const eventAttendance = computed(() => {
       row = { event: eventTitle, checked_in: 0, not_checked_in: 0 }
       grouped.set(eventName, row)
     }
-    if (attendee.registration_status === 'Checked In') {
+    if (attendee.checked_in_for_date) {
       row.checked_in += 1
     } else {
       row.not_checked_in += 1
@@ -109,12 +110,19 @@ const attendanceColors = {
   'Not Checked In': 'var(--ink-gray-4)',
 }
 
-watch(selectedEvent, (event) => {
-  report.reload(event ? { event } : {})
-})
+watch([selectedEvent, selectedDate], refreshReport)
 
 function refreshReport() {
-  report.reload(selectedEvent.value ? { event: selectedEvent.value } : {})
+  report.reload({
+    checkin_date: selectedDate.value,
+    event: selectedEvent.value,
+  })
+}
+
+function getLocalDateInputValue() {
+  const now = new Date()
+  const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+  return localDate.toISOString().slice(0, 10)
 }
 
 function formatDate(value) {
@@ -141,8 +149,15 @@ function exportAttendees() {
     toast.warning('No attendees available to export.')
     return
   }
-  const headers = ['name', 'email']
-  const rows = attendees.value.map(item => [item.attendee_name, item.attendee_email])
+  const headers = ['name', 'email', 'attendance_status', 'checkin_date', 'gate', 'checkin_time']
+  const rows = attendees.value.map(item => [
+    item.attendee_name,
+    item.attendee_email,
+    item.checked_in_for_date ? 'Checked In' : 'Not Checked In',
+    selectedDate.value,
+    item.checkin_gate || '',
+    item.daily_checkin_time || '',
+  ])
   const csv = [headers, ...rows]
     .map(row => row.map(value => `"${String(value ?? '').replace(/"/g, '""')}"`).join(','))
     .join('\n')
@@ -206,19 +221,6 @@ function exportAttendees() {
         </div>
       </div>
 
-      <div class="checkin-report-filter rounded-xl border border-outline-gray-2 bg-surface-base p-5 shadow-sm">
-        <FormControl
-          v-model="selectedEvent"
-          type="select"
-          label="Report scope"
-          description="Choose an event or view all."
-          :options="eventOptions"
-          size="sm"
-          variant="subtle"
-          placeholder="All my events"
-        />
-      </div>
-
       <Alert
         v-if="report.error"
         title="Unable to load check-in report"
@@ -264,7 +266,7 @@ function exportAttendees() {
           <ChartCard class="organizer-chart-card h-80">
             <DonutChart
               title="Attendance breakdown"
-              subtitle="Checked in compared with remaining registrations"
+              :subtitle="`Checked in compared with remaining registrations on ${selectedDate}`"
               :data="attendanceBreakdown"
               category="status"
               value="count"
@@ -288,7 +290,7 @@ function exportAttendees() {
           <ChartCard class="organizer-chart-card h-80">
             <BarChart
               title="Check-ins by event"
-              subtitle="Checked in and remaining attendees"
+              :subtitle="`Checked in and remaining attendees on ${selectedDate}`"
               :data="eventAttendance"
               x="event"
               :y="['checked_in', 'not_checked_in']"
@@ -311,11 +313,34 @@ function exportAttendees() {
           </ChartCard>
         </section>
 
+        <div class="checkin-report-filter grid gap-4 rounded-xl border border-outline-gray-2 bg-surface-base p-5 shadow-sm sm:grid-cols-2">
+          <FormControl
+            v-model="selectedEvent"
+            type="select"
+            label="Report scope"
+            description="Choose an event or view all."
+            :options="eventOptions"
+            size="sm"
+            variant="subtle"
+            placeholder="All my events"
+          />
+          <FormControl
+            v-model="selectedDate"
+            type="date"
+            label="Attendance date"
+            description="See check-ins recorded on this event day."
+            size="sm"
+            variant="subtle"
+          />
+        </div>
+
         <section class="checkin-report-table overflow-hidden rounded-xl border border-outline-gray-2 bg-surface-base">
           <div class="flex items-center justify-between gap-3 border-b border-outline-gray-2 px-5 py-5 sm:px-6">
             <div>
               <h2 class="text-base font-semibold text-ink-gray-9">Attendee details</h2>
-              <p class="mt-1 text-sm text-ink-gray-5">Registration status and check-in times</p>
+              <p class="mt-1 text-sm text-ink-gray-5">
+                Attendance and gate details for {{ selectedDate }}
+              </p>
             </div>
             <Badge
               :label="`${formatCount(data.total_registrations || 0)} registrations`"
@@ -338,8 +363,8 @@ function exportAttendees() {
 
           <div v-else-if="attendees.length" class="overflow-x-auto">
             <List
-              :columns="['minmax(0, 1.5fr)', 'minmax(0, 1.1fr)', '9rem', '11rem']"
-              class="checkin-report-attendee-list min-w-[640px] text-sm"
+              :columns="['minmax(0, 1.5fr)', 'minmax(0, 1.1fr)', '9rem', '8rem', '11rem']"
+              class="checkin-report-attendee-list min-w-[760px] text-sm"
             >
               <ListHeader>
                 <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
@@ -349,7 +374,10 @@ function exportAttendees() {
                   Event
                 </ListHeaderCell>
                 <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
-                  Status
+                  Attendance
+                </ListHeaderCell>
+                <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
+                  Gate
                 </ListHeaderCell>
                 <ListHeaderCell class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">
                   Check-in time
@@ -379,13 +407,16 @@ function exportAttendees() {
                   </ListCell>
                   <ListCell>
                     <Badge
-                      :label="attendee.registration_status"
-                      :theme="attendee.registration_status === 'Checked In' ? 'blue' : 'gray'"
+                      :label="attendee.checked_in_for_date ? 'Checked In' : 'Not Checked In'"
+                      :theme="attendee.checked_in_for_date ? 'blue' : 'gray'"
                       variant="subtle"
                     />
                   </ListCell>
+                  <ListCell class="text-sm text-ink-gray-7">
+                    {{ attendee.checkin_gate || '—' }}
+                  </ListCell>
                   <ListCell class="text-sm text-ink-gray-5">
-                    {{ formatDate(attendee.checkin_time) }}
+                    {{ formatDate(attendee.daily_checkin_time) }}
                   </ListCell>
                 </ListRow>
               </ListRows>

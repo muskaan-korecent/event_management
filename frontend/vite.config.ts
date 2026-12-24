@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [
     frappeui({
       frappeProxy: {
-        source: '^/(desk|app|login|api|assets|files|private|website_script\\.js)',
+        source: '^/(desk|app|login|api|assets|files|private|website_script\\.js|event_management/event/)',
       },
       jinjaBootData: false,
       buildConfig: false,

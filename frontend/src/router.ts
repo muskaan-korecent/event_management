@@ -18,10 +18,6 @@ export const router = createRouter({
       component: () => import('./pages/Home.vue')
     },
     {
-      path: '/event/:name',   
-      component: () => import('./pages/EventDetails.vue')
-    },
-    {
       path: '/book-ticket/:name',
       component: () => import('./pages/BookTicket.vue')
     },

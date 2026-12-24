@@ -472,6 +472,10 @@ function submitBooking() {
 function formatPrice(price: number) {
   return `₹${Number(price || 0).toFixed(2)}`
 }
+
+function returnToEvent() {
+  window.location.assign(`/event_management/event/${encodeURIComponent(eventName)}`)
+}
 </script>
 
 <template>
@@ -484,7 +488,7 @@ function formatPrice(price: number) {
           icon-left="lucide-arrow-left"
           variant="ghost"
           theme="gray"
-          @click="router.push(`/event/${encodeURIComponent(eventName)}`)"
+          @click="returnToEvent"
         />
         <SignOutButton />
       </div>

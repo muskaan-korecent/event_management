@@ -3,9 +3,13 @@ import { DesktopShell, FrappeUIProvider, createResource, toast } from 'frappe-ui
 import { computed, provide, unref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { signOutKey } from './signOut'
+import OrganizerSidebar from './components/OrganizerSidebar.vue'
 
 const router = useRouter()
 const route = useRoute()
+const showOrganizerSidebar = computed(() =>
+  ['/dashboard', '/checkin-report'].includes(route.path),
+)
 const pageClass = computed(() => {
   const path = route.path
   if (path.startsWith('/event/')) return 'page-event-details'
@@ -41,6 +45,9 @@ provide(signOutKey, {
   <FrappeUIProvider>
     <div :class="['app-shell', pageClass]">
       <DesktopShell>
+        <template v-if="showOrganizerSidebar" #sidebar>
+          <OrganizerSidebar />
+        </template>
         <RouterView />
       </DesktopShell>
     </div>
@@ -180,6 +187,12 @@ provide(signOutKey, {
   --ink-gray-6: #4b5563;
   --ink-gray-5: #6b7280;
   --ink-gray-4: #9ca3af;
+}
+
+.app-shell.page-dashboard,
+.app-shell.page-checkin-report {
+  height: 100vh;
+  overflow: hidden;
 }
 
 .app-shell.page-dashboard :deep(.dashboard-header) {

@@ -273,9 +273,11 @@ def get_organizer_dashboard():
 
 
 @frappe.whitelist()
-def get_organizer_checkin_report(event=None):
+def get_organizer_checkin_report(event=None, checkin_date=None):
     if frappe.session.user == "Guest":
         frappe.throw("Please log in to view the check-in report.")
+
+    checkin_date = frappe.utils.getdate(checkin_date or frappe.utils.nowdate())
 
     # Get events visible to the logged-in user.
     events = frappe.get_all(
@@ -297,6 +299,7 @@ def get_organizer_checkin_report(event=None):
             "checked_in": 0,
             "not_checked_in": 0,
             "attendance_percentage": 0,
+            "checkin_date": checkin_date,
             "attendees": [],
         }
 
@@ -318,15 +321,43 @@ def get_organizer_checkin_report(event=None):
             "checkin_time",
         ],
         order_by="creation desc",
+        limit_page_length=0,
     )
     add_attendee_details(registrations)
 
+    registration_names = [item.name for item in registrations]
+    checkins = frappe.get_all(
+        "Event Check-in",
+        filters={
+            "registration": ["in", registration_names],
+            "checkin_date": checkin_date,
+        },
+        fields=["registration", "checkin_time", "gate"],
+        limit_page_length=0,
+    ) if registration_names else []
+    checkins_by_registration = {
+        item.registration: item for item in checkins
+    }
+
+    for item in registrations:
+        checkin = checkins_by_registration.get(item.name)
+        if (
+            not checkin
+            and item.registration_status == "Checked In"
+            and item.checkin_time
+            and frappe.utils.getdate(item.checkin_time) == checkin_date
+        ):
+            item.checked_in_for_date = True
+            item.checkin_gate = "Unknown (legacy check-in)"
+            item.daily_checkin_time = item.checkin_time
+        else:
+            item.checked_in_for_date = bool(checkin)
+            item.checkin_gate = checkin.gate if checkin else None
+            item.daily_checkin_time = checkin.checkin_time if checkin else None
+
     total = len(registrations)
 
-    checked_in = sum(
-        1 for item in registrations
-        if item.registration_status == "Checked In"
-    )
+    checked_in = sum(1 for item in registrations if item.checked_in_for_date)
 
     not_checked_in = total - checked_in
 
@@ -341,5 +372,6 @@ def get_organizer_checkin_report(event=None):
         "checked_in": checked_in,
         "not_checked_in": not_checked_in,
         "attendance_percentage": attendance_percentage,
+        "checkin_date": checkin_date,
         "attendees": registrations,
     }
