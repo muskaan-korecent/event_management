@@ -9,10 +9,11 @@
  "engine": "InnoDB",
  "field_order": [
   "event",
-  "ticket_name",
   "ticket_price",
+  "column_break_kkfn",
+  "ticket_name",
   "ticket_capacity",
-  "available_tickets",
+  "section_break_jter",
   "ticket_description"
  ],
  "fields": [
@@ -36,12 +37,6 @@
    "reqd": 1
   },
   {
-   "fieldname": "available_tickets",
-   "fieldtype": "Int",
-   "label": "Available Tickets",
-   "read_only": 1
-  },
-  {
    "fieldname": "ticket_description",
    "fieldtype": "Small Text",
    "label": "Ticket Description"
@@ -52,12 +47,21 @@
    "label": "Event",
    "options": "Managed Event",
    "reqd": 1
+  },
+  {
+   "fieldname": "column_break_kkfn",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "section_break_jter",
+   "fieldtype": "Section Break"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-17 12:31:36.132301",
+ "modified": "2026-12-24 12:39:37.857683",
  "modified_by": "Administrator",
  "module": "Event Management",
  "name": "Event Ticket Type",
